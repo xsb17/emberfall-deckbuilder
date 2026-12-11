@@ -1,0 +1,38 @@
+[![Emberfall Expedition](https://make.fun/badge/best-roguelike-deckbuilder-game-20261211-1600.svg)](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261211-1600)
+[![Rank](https://make.fun/badge/best-roguelike-deckbuilder-game-20261211-1600/xsb17/emberfall-deckbuilder/rank.svg)](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261211-1600)
+[![Reward](https://make.fun/badge/best-roguelike-deckbuilder-game-20261211-1600/xsb17/emberfall-deckbuilder/reward.svg)](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261211-1600)
+
+# Emberfall Expedition
+
+A complete, original roguelike deckbuilder for the [make.fun bounty](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261211-1600): *Make the best roguelike deckbuilder game*.
+
+You are the last ember-keeper, crossing a cursed ash-waste to dethrone the Ashen King. Build a deck from three card families — **Ember** (burn your foes and cash the burn in), **Gale** (draw, energy and Vulnerable), and **Stone** (block, thorns and retaliation) — fight 10 original creatures plus a boss that enrages at half health, and pick your road through a branching map of battles, elites, rest sites, treasure rooms and events. Every enemy shows its intent before it acts; every run ends at the boss or at 0 HP.
+
+- 26 unique cards with real synergies (burn payoffs, block-as-damage, lasting powers)
+- 10 enemies + the Ashen King, each with a readable move pattern and telegraphed big attacks
+- 8 relics, card rewards after every battle, card upgrades at campfires
+- Seeded runs (`?seed=N`), a `?selftest=1` mode that auto-plays 40 runs, and `?shot=` scenes for screenshots
+- Vanilla JavaScript on canvas, no libraries, no network requests, synth sound effects with a mute toggle
+
+## Run it
+
+Serve `game/` with any static server and open `index.html`:
+
+```sh
+node serve.ts
+# then open http://localhost:8080
+```
+
+Mouse and keyboard: click a card, then click an enemy to play it; number keys play cards, `E` ends your turn, `M` mutes.
+
+## Hand in
+
+`main.ts` (Node 22, standard library only) copies `game/` and `screenshots/` to the output directory and writes `dossier.json` with `buildDossier` from `vendor/makefun-game.ts`:
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
