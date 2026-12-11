@@ -4,15 +4,15 @@
 // node linked from the one they stand on.
 import { MAP_LEFT, MAP_RIGHT, MAP_TOP, MAP_BOTTOM } from './config.js';
 
-// Column layout: each entry lists the node types in that column.
+// Column layout: each entry lists the node types in that column. Nine rooms:
+// the road opens with a battle, then forces a choice — elite for a relic or
+// rest — then battle or treasure, rest or event, one last elite, and the boss.
 const COLUMNS = [
   ['battle'],
-  ['battle', 'event'],
   ['elite', 'rest'],
-  ['battle', 'battle'],
-  ['treasure', 'rest'],
-  ['elite', 'battle'],
-  ['rest'],
+  ['battle', 'treasure'],
+  ['rest', 'event'],
+  ['elite'],
   ['boss'],
 ];
 

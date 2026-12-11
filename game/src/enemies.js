@@ -2,10 +2,15 @@
 // of the ash-waste. A move is one entry of `moves`: the engine cycles through
 // them, and the current move is shown as an intent before the enemy acts.
 //
+// Three normal behaviour templates, varied per encounter by tier, floor and a
+// shuffled move order — plus one elite template and the boss. Encounters differ
+// in numbers and intent sequences, not in bespoke enemies.
+//
 // Move fields: kind 'attack' (dmg, hits), 'block' (block), 'buff' (strength),
 // 'debuff' (vuln: vulnerable applied to the player), 'heal' (amount),
 // 'thorns' (amount), 'big' (a telegraphed attack, announced a turn early).
 export const ENEMIES = {
+  // The attacker: steady hits, then it works itself up.
   ash_hound: {
     id: 'ash_hound', name: 'Ash Hound', glyph: '🐺', color: '#b08954',
     hp: [24, 30],
@@ -16,16 +21,7 @@ export const ENEMIES = {
     ],
     text: 'A hound of cinders that hunts in the drifting ash.',
   },
-  cinder_imp: {
-    id: 'cinder_imp', name: 'Cinder Imp', glyph: '😈', color: '#e86a2c',
-    hp: [18, 24],
-    moves: [
-      { kind: 'attack', dmg: 4 },
-      { kind: 'attack', dmg: 5 },
-      { kind: 'buff', strength: 3 },
-    ],
-    text: 'A spiteful spark that loves to watch things burn.',
-  },
+  // The harrier: double hits and a screech that leaves you exposed.
   ember_bat: {
     id: 'ember_bat', name: 'Ember Bat', glyph: '🦇', color: '#7a6a9a',
     hp: [16, 20],
@@ -36,26 +32,7 @@ export const ENEMIES = {
     ],
     text: 'Its screech leaves travellers shaken and exposed.',
   },
-  hollow_wisp: {
-    id: 'hollow_wisp', name: 'Hollow Wisp', glyph: '👻', color: '#9fc9d8',
-    hp: [20, 26],
-    moves: [
-      { kind: 'attack', dmg: 5 },
-      { kind: 'debuff', vuln: 2 },
-      { kind: 'heal', amount: 6 },
-    ],
-    text: 'The pale ghost of a fire long dead, still hungry.',
-  },
-  dust_serpent: {
-    id: 'dust_serpent', name: 'Dust Serpent', glyph: '🐍', color: '#c9a86a',
-    hp: [26, 32],
-    moves: [
-      { kind: 'attack', dmg: 5, hits: 2 },
-      { kind: 'buff', strength: 4 },
-      { kind: 'attack', dmg: 9 },
-    ],
-    text: 'It coils in the dunes and strikes twice before you blink.',
-  },
+  // The tank: heavy blows, and it can turtle behind a wall of rust.
   rust_brute: {
     id: 'rust_brute', name: 'Rust Brute', glyph: '🦍', color: '#a05a3c',
     hp: [34, 42],
@@ -66,38 +43,8 @@ export const ENEMIES = {
     ],
     text: 'A slab of rusted iron that learned to hate.',
   },
-  ashen_cultist: {
-    id: 'ashen_cultist', name: 'Ashen Cultist', glyph: '🧙', color: '#8a6ab0',
-    hp: [28, 34],
-    moves: [
-      { kind: 'attack', dmg: 6 },
-      { kind: 'debuff', vuln: 2 },
-      { kind: 'block', block: 6 },
-      { kind: 'buff', strength: 2 },
-    ],
-    text: 'It chants to the King and curses all who pass.',
-  },
-  cinder_wolf: {
-    id: 'cinder_wolf', name: 'Cinder Wolf', glyph: '🐺', color: '#c9713c',
-    hp: [30, 36],
-    moves: [
-      { kind: 'attack', dmg: 4, hits: 2 },
-      { kind: 'attack', dmg: 7 },
-      { kind: 'buff', strength: 3 },
-    ],
-    text: 'Larger than a hound, and it hunts in pairs.',
-  },
-  thorn_golem: {
-    id: 'thorn_golem', name: 'Thorn Golem', glyph: '🗿', color: '#7d9a6a',
-    hp: [40, 48],
-    moves: [
-      { kind: 'thorns', amount: 3 },
-      { kind: 'attack', dmg: 7 },
-      { kind: 'block', block: 10 },
-      { kind: 'attack', dmg: 10 },
-    ],
-    text: 'Stone and bramble, grown spiteful over centuries.',
-  },
+  // The elite template: a knight whose big blow is telegraphed a turn early —
+  // the foe a detonation is meant to stagger.
   grave_knight: {
     id: 'grave_knight', name: 'Grave Knight', glyph: '⚔️', color: '#b8b0a0',
     hp: [44, 52],
@@ -131,23 +78,39 @@ export const ENEMIES = {
 
 export const ENEMY_LIST = Object.values(ENEMIES);
 
-/** Enemy pools by fight tier. Elites use the same defs with more HP and damage. */
+/** Enemy pools by fight tier: the three templates everywhere, the knight for elites. */
 export const POOLS = {
-  easy: ['ash_hound', 'cinder_imp', 'ember_bat', 'hollow_wisp'],
-  normal: ['dust_serpent', 'rust_brute', 'ashen_cultist', 'cinder_wolf', 'hollow_wisp'],
-  hard: ['thorn_golem', 'grave_knight', 'ashen_cultist', 'rust_brute'],
-  elite: ['grave_knight', 'thorn_golem'],
+  easy: ['ash_hound', 'ember_bat', 'rust_brute'],
+  normal: ['ash_hound', 'ember_bat', 'rust_brute'],
+  hard: ['ash_hound', 'ember_bat', 'rust_brute'],
+  elite: ['grave_knight'],
   boss: ['ashen_king'],
 };
 
+/** HP multiplier and flat damage bonus per tier. */
+const TIER_SCALE = {
+  easy: { hp: 1.0, dmg: 0 },
+  normal: { hp: 1.15, dmg: 1 },
+  hard: { hp: 1.3, dmg: 2 },
+  elite: { hp: 1.45, dmg: 2 },
+  boss: { hp: 1.0, dmg: 0 },
+};
+
 /** Build a live enemy instance from a def id, rolling HP with the run RNG. */
-export function makeEnemy(id, rng, elite = false) {
+export function makeEnemy(id, rng, elite = false, tier = 'normal', floor = 1) {
   const def = ENEMIES[id];
-  let hp = rng.int(def.hp[0], def.hp[1]);
-  if (elite) hp = Math.round(hp * 1.45);
+  const scale = TIER_SCALE[tier] || TIER_SCALE.normal;
+  // Later floors hit a little harder; elites keep their own multiplier.
+  const hpMult = elite ? 1.45 : scale.hp * (1 + 0.05 * Math.max(0, floor - 1));
+  let hp = Math.round(rng.int(def.hp[0], def.hp[1]) * hpMult);
+  const dmgBonus = elite ? 2 : scale.dmg + Math.floor(Math.max(0, floor - 1) / 2);
   return {
     defId: id, name: def.name, glyph: def.glyph, color: def.color, boss: !!def.boss,
     hp, maxHp: hp, block: 0, burn: 0, vuln: 0, strength: 0, thorns: 0,
+    dmgBonus,
+    // Each encounter shuffles the template's move order, so the same creature
+    // telegraphs a different sequence next time. The King keeps his pattern.
+    moves: def.boss ? def.moves.slice() : rng.shuffle(def.moves.slice()),
     moveIndex: rng.int(0, def.moves.length - 1),
     elite, enraged: false, alive: true,
     // `big` moves are announced a turn early: this holds the telegraphed move.
@@ -158,7 +121,8 @@ export function makeEnemy(id, rng, elite = false) {
 /** The enemy's current move list (the King's changes when it enrages). */
 export function enemyMoves(enemy) {
   const def = ENEMIES[enemy.defId];
-  return enemy.enraged && def.enrageMoves ? def.enrageMoves : def.moves;
+  if (enemy.enraged && def.enrageMoves) return def.enrageMoves;
+  return enemy.moves || def.moves;
 }
 
 /** The move the enemy will perform next, as an intent for the player to read. */
@@ -173,6 +137,6 @@ export function rollEncounter(rng, tier, floor) {
   const pool = POOLS[tier] || POOLS.normal;
   const count = tier === 'boss' ? 1 : (floor >= 4 && rng.next() < 0.45 ? 2 : (rng.next() < 0.3 ? 2 : 1));
   const ids = rng.shuffle(pool).slice(0, count);
-  if (tier === 'boss') return [makeEnemy('ashen_king', rng)];
-  return ids.map((id) => makeEnemy(id, rng, tier === 'elite'));
+  if (tier === 'boss') return [makeEnemy('ashen_king', rng, false, 'boss', floor)];
+  return ids.map((id) => makeEnemy(id, rng, tier === 'elite', tier, floor));
 }

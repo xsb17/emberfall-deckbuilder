@@ -3,7 +3,7 @@
 // fresh run forward with a simple autopilot — no faked frames. ?selftest=1
 // auto-plays many full runs and writes PASS/FAIL into the document title.
 import { startCombat, playCard, endTurn, aliveEnemies, combatOver } from './combat.js';
-import { cardStats, CARD_LIST } from './cards.js';
+import { cardStats, CARD_LIST, makeCard } from './cards.js';
 import { makeEnemy } from './enemies.js';
 import { availableNodes } from './map.js';
 import { drawCards, discardHand } from './deck.js';
@@ -86,10 +86,10 @@ export function stageShot(name, run, startRun, enterNode) {
     // Fallback: a run that beat the boss, so the frame still shows a real victory.
     startRun(run);
     run.stats.kills = 11;
-    run.stats.battlesWon = 8;
+    run.stats.battlesWon = 5;
     run.stats.cardsPlayed = 94;
     run.stats.damageTaken = 63;
-    run.stats.roomsCleared = 7;
+    run.stats.roomsCleared = 5;
     run.hp = 41;
     run.screen = 'victory';
     return 'victory';
@@ -101,7 +101,7 @@ export function stageShot(name, run, startRun, enterNode) {
   let combat = run.combat;
   const topUp = (c) => {
     c.enemies = c.enemies.filter((e) => e.alive);
-    const pool = ['cinder_imp', 'ash_hound', 'dust_serpent'];
+    const pool = ['ash_hound', 'ember_bat', 'rust_brute'];
     while (c.enemies.length < 2) c.enemies.push(makeEnemy(run.rng.pick(pool), run.rng));
     c.enemies.forEach((e, i) => {
       e.x = 640 + (i - (c.enemies.length - 1) / 2) * 280;
@@ -124,6 +124,25 @@ export function stageShot(name, run, startRun, enterNode) {
     drawCards(combat.piles, run.rng, Math.max(0, 5 - combat.piles.hand.length), 10);
     combat.energy = combat.energyMax;
   }
+  // The showcase: a burning, charging foe and Burnout in hand, selected, so
+  // the cover shows the detonate preview, a big Burn badge and a big intent.
+  const foes = aliveEnemies(combat);
+  if (foes.length > 0) {
+    const charger = foes[0];
+    charger.burn = 9;
+    charger.telegraph = { kind: 'big', dmg: 14, hits: 1 };
+    if (foes.length > 1) foes[1].burn = 4;
+  }
+  let burnoutIndex = combat.piles.hand.findIndex((inst) => inst.id === 'burnout');
+  if (burnoutIndex < 0) {
+    // Swap the weakest non-Burnout card out for Burnout (hand stays 5 cards).
+    const swap = combat.piles.hand.findIndex((inst) => inst.id !== 'burnout');
+    if (swap >= 0) {
+      combat.piles.hand[swap] = makeCard('burnout');
+      burnoutIndex = swap;
+    }
+  }
+  if (burnoutIndex >= 0) combat.selected = burnoutIndex;
   run.screen = 'combat';
   return 'combat';
 }

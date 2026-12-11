@@ -51,12 +51,9 @@ export function startCombat(run, tier, floor) {
     floats: [],
     events: [],
     log: [],
-    firstAttackDone: false,
     burnBonus: hasRelic(run, 'ember_lens') ? 1 : 0,
     shake: 0,
   };
-  if (hasRelic(run, 'stone_idol')) combat.block += 8;
-  if (hasRelic(run, 'thornmail')) combat.thorns += 3;
   if (hasRelic(run, 'ember_charm')) {
     for (const e of enemies) e.burn += 3;
     combat.log.push('Ember Charm kindles every enemy.');
@@ -69,13 +66,11 @@ export function startTurn(run, combat) {
   combat.turn += 1;
   combat.block = 0;
   combat.energy = combat.energyMax;
-  combat.firstAttackDone = false;
   combat.selected = -1;
-  let draw = DRAW_PER_TURN;
-  if (hasRelic(run, 'swift_boots') && combat.turn % 3 === 0) draw += 1;
+  const draw = DRAW_PER_TURN;
   drawCards(combat.piles, run.rng, draw, HAND_CAP);
   if (combat.powers.stoneskin) {
-    combat.block += 4;
+    addBlock(run, combat, 4);
     combat.log.push('Stoneskin grants 4 Block.');
   }
   if (combat.powers.kindling) {
@@ -84,8 +79,16 @@ export function startTurn(run, combat) {
   if (combat.vuln > 0) combat.vuln -= 1;
 }
 
-function floatText(combat, x, y, text, color) {
-  combat.floats.push({ x, y, text, color, life: 1 });
+function floatText(combat, x, y, text, color, size) {
+  combat.floats.push({ x, y, text, color, life: 1, size: size || 20 });
+}
+
+/** Gain block; the Ember Aegis relic kindles every enemy as you raise your guard. */
+function addBlock(run, combat, amount) {
+  combat.block += amount;
+  if (hasRelic(run, 'ember_aegis')) {
+    for (const e of aliveEnemies(combat)) applyBurn(run, combat, e, 1);
+  }
 }
 
 function burnAmount(run, combat, base) {
@@ -101,10 +104,6 @@ function applyBurn(run, combat, enemy, amount) {
 function dealDamageToEnemy(run, combat, enemy, base, opts = {}) {
   if (!enemy.alive) return 0;
   let amount = base + combat.strength;
-  if (!opts.noFeather && hasRelic(run, 'gale_feather') && !combat.firstAttackDone) {
-    amount += 3;
-    combat.firstAttackDone = true;
-  }
   if (enemy.vuln > 0) amount = Math.floor(amount * 1.5);
   amount = Math.max(0, amount);
   let remaining = amount;
@@ -198,7 +197,28 @@ export function playCard(run, combat, handIndex, targetIndex) {
   const targets = card.all ? aliveEnemies(combat) : (target ? [target] : []);
   // Attacks.
   if (card.dmgPerBurn && target) {
-    dealDamageToEnemy(run, combat, target, target.burn * card.dmgPerBurn, { noFeather: false });
+    const burn = target.burn;
+    const dmg = burn * card.dmgPerBurn;
+    dealDamageToEnemy(run, combat, target, dmg);
+    // Detonation: the payoff clears the target's Burn, and a foe caught
+    // charging a big attack is staggered out of it.
+    if (target.alive) {
+      const charging = intentLabel(target).kind === 'big';
+      if (charging) {
+        if (target.telegraph) target.telegraph = null;
+        else target.moveIndex += 1; // skip the big move it was about to wind up
+        floatText(combat, target.x, target.y - 100, 'STAGGERED!', '#ffb347', 26);
+        combat.log.push(`${target.name} is staggered out of its charge!`);
+      }
+      target.burn = 0;
+      floatText(combat, target.x, target.y - 70, `🔥 DETONATE -${dmg}`, '#ff7a1a', 30);
+      combat.shake = Math.max(combat.shake, 8);
+      combat.log.push(`Burnout detonates ${burn} Burn for ${dmg} damage.`);
+      if (hasRelic(run, 'cinder_refund')) {
+        combat.energy = Math.min(9, combat.energy + 1);
+        combat.log.push('Cinder Refund returns 1 Energy.');
+      }
+    }
   } else if (card.dmgEqBlock) {
     for (const e of targets) dealDamageToEnemy(run, combat, e, combat.block);
   } else if (card.dmg) {
@@ -218,9 +238,9 @@ export function playCard(run, combat, handIndex, targetIndex) {
   // Block and self effects.
   if (card.blockEqBurn) {
     const total = combat.enemies.reduce((s, e) => s + (e.alive ? e.burn : 0), 0);
-    combat.block += total;
+    addBlock(run, combat, total);
   }
-  if (card.block) combat.block += card.block;
+  if (card.block) addBlock(run, combat, card.block);
   if (card.thorns) combat.thorns += card.thorns;
   if (card.strength) combat.strength += card.strength;
   if (card.heal) {
@@ -278,7 +298,7 @@ function enemyAct(run, combat, enemy) {
   if (enemy.telegraph) {
     const move = enemy.telegraph;
     enemy.telegraph = null;
-    dealDamageToPlayer(run, combat, move.dmg + enemy.strength, enemy);
+    dealDamageToPlayer(run, combat, move.dmg + enemy.strength + (enemy.dmgBonus || 0), enemy);
     advanceMove(enemy);
     return;
   }
@@ -287,7 +307,7 @@ function enemyAct(run, combat, enemy) {
   switch (move.kind) {
     case 'attack': {
       for (let h = 0; h < (move.hits || 1); h += 1) {
-        dealDamageToPlayer(run, combat, move.dmg + enemy.strength, enemy);
+        dealDamageToPlayer(run, combat, move.dmg + enemy.strength + (enemy.dmgBonus || 0), enemy);
         if (combat.result) return;
       }
       break;
@@ -330,11 +350,12 @@ function advanceMove(enemy) {
 
 /** Intent text for the renderer: what the enemy will do, as the player sees it. */
 export function intentLabel(enemy) {
-  if (enemy.telegraph) return { icon: '⚠', text: `${enemy.telegraph.dmg + enemy.strength}`, kind: 'big' };
+  const bonus = (enemy.dmgBonus || 0) + enemy.strength;
+  if (enemy.telegraph) return { icon: '⚠', text: `${enemy.telegraph.dmg + bonus}`, kind: 'big', telegraphed: true };
   const move = enemyIntent(enemy);
   switch (move.kind) {
-    case 'attack': return { icon: '⚔', text: `${move.dmg + enemy.strength}${(move.hits || 1) > 1 ? 'x' + move.hits : ''}`, kind: 'attack' };
-    case 'big': return { icon: '⚠', text: `${move.dmg + enemy.strength}`, kind: 'big' };
+    case 'attack': return { icon: '⚔', text: `${move.dmg + bonus}${(move.hits || 1) > 1 ? 'x' + move.hits : ''}`, kind: 'attack' };
+    case 'big': return { icon: '⚠', text: `${move.dmg + bonus}`, kind: 'big' };
     case 'block': return { icon: '🛡', text: `+${move.block}`, kind: 'block' };
     case 'buff': return { icon: '▲', text: `+${move.strength} STR`, kind: 'buff' };
     case 'debuff': return { icon: '☠', text: 'Vuln', kind: 'debuff' };
@@ -342,4 +363,15 @@ export function intentLabel(enemy) {
     case 'thorns': return { icon: '🌵', text: `+${move.amount}`, kind: 'thorns' };
     default: return { icon: '?', text: '?', kind: 'unknown' };
   }
+}
+
+/** Predicted detonation for a card with dmgPerBurn against `target`. */
+export function detonatePreview(combat, card, target) {
+  if (!card.dmgPerBurn || !target) return null;
+  return {
+    target,
+    burn: target.burn,
+    dmg: target.burn * card.dmgPerBurn,
+    stagger: intentLabel(target).kind === 'big',
+  };
 }

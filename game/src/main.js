@@ -105,7 +105,6 @@ function createRun(seedValue) {
       this.stats.roomsCleared += 1;
       const relic = (tier === 'elite') ? rollRelic(this.rng, this.relics) : null;
       if (relic) this.relics.push(relic.id);
-      if (this.relics.includes('cinder_flask')) this.hp = Math.min(this.maxHp, this.hp + 2);
       this.reward = { cards: rollRewardCards(this.rng), relic: relic ? relic.id : null };
       this.combat = null;
       this.screen = SCREEN_REWARD;
@@ -120,7 +119,7 @@ function createRun(seedValue) {
       this.screen = SCREEN_MAP;
     },
     onRestHeal() {
-      const heal = Math.floor(this.maxHp * REST_HEAL_FRACTION) + (this.relics.includes('kindled_heart') ? 10 : 0);
+      const heal = Math.floor(this.maxHp * REST_HEAL_FRACTION);
       this.hp = Math.min(this.maxHp, this.hp + heal);
       this.stats.roomsCleared += 1;
       this.screen = SCREEN_MAP;

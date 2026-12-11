@@ -6,11 +6,11 @@
 
 A complete, original roguelike deckbuilder for the [make.fun bounty](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261211-1600): *Make the best roguelike deckbuilder game*.
 
-You are the last ember-keeper, crossing a cursed ash-waste to dethrone the Ashen King. Build a deck from three card families — **Ember** (burn your foes and cash the burn in), **Gale** (draw, energy and Vulnerable), and **Stone** (block, thorns and retaliation) — fight 10 original creatures plus a boss that enrages at half health, and pick your road through a branching map of battles, elites, rest sites, treasure rooms and events. Every enemy shows its intent before it acts; every run ends at the boss or at 0 HP.
+You are the last ember-keeper, crossing a cursed ash-waste to dethrone the Ashen King. Build a deck from three card families — **Ember** (burn your foes and detonate the burn for a big payoff), **Gale** (energy and Vulnerable), and **Stone** (block, thorns and retaliation) — fight three enemy archetypes plus an elite knight and a boss that enrages at half health, and pick your road through a branching map of battles, elites, rest sites, treasure rooms and events. Every enemy shows its intent before it acts; detonating a foe that is charging a big attack staggers it out of the blow. Every run ends at the boss or at 0 HP.
 
-- 26 unique cards with real synergies (burn payoffs, block-as-damage, lasting powers)
-- 10 enemies + the Ashen King, each with a readable move pattern and telegraphed big attacks
-- 8 relics, card rewards after every battle, card upgrades at campfires
+- 25 unique cards with real synergies (burn payoffs, block-as-damage, lasting powers)
+- 3 enemy archetypes with varied numbers and intent sequences per encounter, an elite Grave Knight, and the Ashen King, each with a readable move pattern and telegraphed big attacks
+- 4 relics, two of which change the rules (detonating refunds energy; gaining block kindles burn), card rewards after every battle, card upgrades at campfires
 - Seeded runs (`?seed=N`), a `?selftest=1` mode that auto-plays 40 runs, and `?shot=` scenes for screenshots
 - Vanilla JavaScript on canvas, no libraries, no network requests, synth sound effects with a mute toggle
 

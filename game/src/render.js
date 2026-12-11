@@ -7,7 +7,7 @@ import {
 } from './config.js';
 import { cardStats } from './cards.js';
 import { relicDef } from './relics.js';
-import { intentLabel, aliveEnemies } from './combat.js';
+import { intentLabel, aliveEnemies, detonatePreview } from './combat.js';
 import { NODE_LABELS, NODE_GLYPHS, availableNodes, mapProgress } from './map.js';
 import { isMuted } from './audio.js';
 
@@ -189,8 +189,8 @@ export function createRenderer(canvas) {
     text(ctx, `${fam.label} • ${card.type}`, x + w / 2, cy + 72, 11, fam.bright, 'center');
     // Art glyph.
     text(ctx, FAMILY_GLYPH[card.family], x + w / 2, cy + 108, 34, PALETTE.ink, 'center');
-    // Text.
-    wrapText(ctx, card.text, x + 12, cy + 146, w - 24, 12.5, PALETTE.inkDim, 15);
+    // Text (a detonate preview replaces the printed text while the card is selected).
+    wrapText(ctx, opts.textOverride || card.text, x + 12, cy + 146, w - 24, 12.5, opts.textOverride ? PALETTE.emberBright : PALETTE.inkDim, 15);
     if (inst.upgraded) text(ctx, '★', x + w - 16, cy + 20, 16, PALETTE.gold, 'center');
     ctx.restore();
     return { x, y: cy, w, h };
@@ -198,19 +198,27 @@ export function createRenderer(canvas) {
 
   function drawEnemy(e, hovered) {
     const intent = intentLabel(e);
-    // Intent bubble.
+    // Intent bubble — big, so the number reads at a glance in a screenshot.
     const ix = e.x;
-    const iy = e.y - ENEMY_R - 34;
+    const iy = e.y - ENEMY_R - 42;
     ctx.fillStyle = intent.kind === 'big' ? '#5a1a1a' : '#2a2019';
-    rr(ctx, ix - 34, iy - 16, 68, 32, 8);
+    rr(ctx, ix - 44, iy - 20, 88, 40, 9);
     ctx.fill();
     ctx.strokeStyle = intent.kind === 'big' ? PALETTE.danger : PALETTE.panelEdge;
-    ctx.lineWidth = 2;
-    rr(ctx, ix - 34, iy - 16, 68, 32, 8);
+    ctx.lineWidth = intent.kind === 'big' ? 3 : 2;
+    rr(ctx, ix - 44, iy - 20, 88, 40, 9);
     ctx.stroke();
-    text(ctx, `${intent.icon} ${intent.text}`, ix, iy + 1, 15, intent.kind === 'big' ? '#ffb3b3' : PALETTE.ink, 'center', 'bold');
-    if (intent.kind === 'big') text(ctx, intent.telegraphed ? 'INCOMING!' : 'CHARGING', ix, iy - 26, 11, PALETTE.danger, 'center', 'bold');
-    // Body circle.
+    text(ctx, `${intent.icon} ${intent.text}`, ix, iy + 1, 19, intent.kind === 'big' ? '#ffb3b3' : PALETTE.ink, 'center', 'bold');
+    // The warning sits below the bubble, clear of the top bar.
+    if (intent.kind === 'big') text(ctx, intent.telegraphed ? 'INCOMING!' : 'CHARGING', ix, iy + 32, 12, PALETTE.danger, 'center', 'bold');
+    // Body circle. A burning foe wears an ember ring.
+    if (e.burn > 0) {
+      ctx.strokeStyle = PALETTE.emberBright;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, ENEMY_R + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.fillStyle = e.color;
     ctx.beginPath();
     ctx.arc(e.x, e.y, ENEMY_R, 0, Math.PI * 2);
@@ -230,14 +238,25 @@ export function createRenderer(canvas) {
     text(ctx, e.name + (e.elite ? ' (Elite)' : ''), e.x, e.y + ENEMY_R + 18, 15, PALETTE.ink, 'center', 'bold');
     bar(ctx, e.x - 52, e.y + ENEMY_R + 30, 104, 12, e.hp / e.maxHp, PALETTE.hp, PALETTE.hpBg);
     text(ctx, `${e.hp}/${e.maxHp}`, e.x, e.y + ENEMY_R + 37, 10, PALETTE.ink, 'center', 'bold');
-    // Status line: block / burn / vulnerable / strength / thorns.
+    // Status line: block / vulnerable / strength / thorns (burn gets its own badge).
     const bits = [];
     if (e.block > 0) bits.push(`🛡${e.block}`);
-    if (e.burn > 0) bits.push(`🔥${e.burn}`);
     if (e.vuln > 0) bits.push(`💔${e.vuln}`);
     if (e.strength > 0) bits.push(`▲${e.strength}`);
     if (e.thorns > 0) bits.push(`🌵${e.thorns}`);
     if (bits.length > 0) text(ctx, bits.join('  '), e.x, e.y + ENEMY_R + 56, 13, PALETTE.inkDim, 'center');
+    // Burn badge: big flame number, impossible to miss.
+    if (e.burn > 0) {
+      const by = e.y + ENEMY_R + 78;
+      ctx.fillStyle = '#8a3413';
+      rr(ctx, e.x - 42, by - 15, 84, 30, 9);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.emberBright;
+      ctx.lineWidth = 2;
+      rr(ctx, e.x - 42, by - 15, 84, 30, 9);
+      ctx.stroke();
+      text(ctx, `🔥 ${e.burn}`, e.x, by + 1, 18, '#ffd9a8', 'center', 'bold');
+    }
   }
 
   function drawPlayerFigure(game) {
@@ -297,6 +316,18 @@ export function createRenderer(canvas) {
   function drawCombat(game, t) {
     const run = game.run;
     const combat = game.combat;
+    // Detonate preview target: the hovered enemy, else the most-burning foe.
+    function detonatePreviewFor(card) {
+      const alive = aliveEnemies(combat);
+      if (alive.length === 0) return null;
+      let target = null;
+      if (game.hoverZone && game.hoverZone.action === 'enemy') {
+        const hovered = combat.enemies[game.hoverZone.data];
+        if (hovered && hovered.alive) target = hovered;
+      }
+      if (!target) target = alive.reduce((best, e) => (e.burn > best.burn ? e : best), alive[0]);
+      return detonatePreview(combat, card, target);
+    }
     const shake = combat.shake > 0 ? combat.shake : 0;
     const sx = shake ? (Math.sin(t * 47) * shake) : 0;
     const sy = shake ? (Math.cos(t * 39) * shake) : 0;
@@ -311,7 +342,7 @@ export function createRenderer(canvas) {
       if (!e.alive) continue;
       const hovered = game.hoverZone && game.hoverZone.action === 'enemy' && game.hoverZone.data === combat.enemies.indexOf(e);
       drawEnemy(e, hovered);
-      zones.push({ x: e.x - ENEMY_R, y: e.y - ENEMY_R - 50, w: ENEMY_R * 2, h: ENEMY_R * 2 + 110, action: 'enemy', data: combat.enemies.indexOf(e) });
+      zones.push({ x: e.x - ENEMY_R, y: e.y - ENEMY_R - 50, w: ENEMY_R * 2, h: ENEMY_R * 2 + 160, action: 'enemy', data: combat.enemies.indexOf(e) });
     }
     drawPlayerFigure(game);
     // Combat log (last 3 lines).
@@ -346,19 +377,37 @@ export function createRenderer(canvas) {
       const hovered = game.hoverZone && game.hoverZone.action === 'play-card' && game.hoverZone.data === i;
       const selected = combat.selected === i;
       const stats = cardStats(inst);
-      const rect = drawCard(x, HAND_Y, inst, { hovered, selected, dim: stats.cost > combat.energy && !selected });
+      // A selected detonate card shows its predicted payoff on the card itself.
+      let textOverride = null;
+      if (selected && stats.dmgPerBurn) {
+        const preview = detonatePreviewFor(stats);
+        if (preview) {
+          textOverride = `Detonate ${preview.burn} Burn → ${preview.dmg} damage. Clears Burn.${preview.stagger ? ' Staggers!' : ''}`;
+        }
+      }
+      const rect = drawCard(x, HAND_Y, inst, { hovered, selected, dim: stats.cost > combat.energy && !selected, textOverride });
       zones.push({ x: rect.x, y: rect.y, w: rect.w, h: rect.h, action: 'play-card', data: i });
       text(ctx, `[${i + 1}]`, x + CARD_W / 2, HAND_Y + CARD_H + 14, 11, PALETTE.inkFaint, 'center');
     });
     if (combat.selected >= 0) {
-      text(ctx, 'Choose a target — click an enemy, or click the card again to play it on yourself.', 640, 486, 14, PALETTE.energy, 'center', 'bold');
+      const sel = cardStats(hand[combat.selected]);
+      if (sel && sel.dmgPerBurn) {
+        const preview = detonatePreviewFor(sel);
+        if (preview) {
+          text(ctx, `Burnout will detonate ${preview.target.name}: ${preview.burn} Burn → ${preview.dmg} damage, clears Burn${preview.stagger ? ' — and STAGGERS its charging attack!' : ''}. Click an enemy to detonate.`, 640, 486, 14, PALETTE.emberBright, 'center', 'bold');
+        } else {
+          text(ctx, 'Choose a target — click an enemy, or click the card again to play it on yourself.', 640, 486, 14, PALETTE.energy, 'center', 'bold');
+        }
+      } else {
+        text(ctx, 'Choose a target — click an enemy, or click the card again to play it on yourself.', 640, 486, 14, PALETTE.energy, 'center', 'bold');
+      }
     } else {
       text(ctx, 'Click a card to play it  •  Number keys play cards  •  E ends your turn', 640, 486, 13, PALETTE.inkFaint, 'center');
     }
     // Floating damage numbers.
     for (const f of combat.floats) {
       ctx.globalAlpha = Math.max(0, f.life);
-      text(ctx, f.text, f.x, f.y - (1 - f.life) * 34, 20, f.color, 'center', 'bold');
+      text(ctx, f.text, f.x, f.y - (1 - f.life) * 34, f.size || 20, f.color, 'center', 'bold');
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -469,7 +518,7 @@ export function createRenderer(canvas) {
     const run = game.run;
     drawTopBar(game);
     text(ctx, '🔥 CAMPFIRE — rest a while', 640, 100, 28, PALETTE.emberBright, 'center', 'bold');
-    const heal = Math.floor(run.maxHp * 0.3) + (run.relics.includes('kindled_heart') ? 10 : 0);
+    const heal = Math.floor(run.maxHp * 0.3);
     if (!game.restUpgrading) {
       text(ctx, 'The fire is warm and the ash keeps its distance. For now.', 640, 136, 15, PALETTE.inkDim, 'center');
       button(380, 220, 220, 90, `Rest — Heal ${heal} HP`, 'rest-heal', null, { size: 18, accent: PALETTE.good });

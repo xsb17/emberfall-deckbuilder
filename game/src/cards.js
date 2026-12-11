@@ -12,6 +12,8 @@
 //   heal                  HP restored
 //   power                 a lasting power gained (see combat.js POWERS)
 //   dmgPerBurn            damage equals target's burn times this
+//   clearBurn             the payoff clears the target's Burn after hitting
+//                         (a detonation: also staggers a charging foe — see combat.js)
 //   dmgEqBlock            damage equals your current block
 //   blockEqBurn           block equals total burn on all enemies
 //   exhaust               the card exhausts instead of going to discard
@@ -20,20 +22,20 @@ export const CARDS = {
   ember_strike: { id: 'ember_strike', name: 'Ember Strike', cost: 1, type: 'attack', family: 'ember', dmg: 6, text: 'Deal 6 damage.', up: { dmg: 3 } },
   cinder_slash: { id: 'cinder_slash', name: 'Cinder Slash', cost: 1, type: 'attack', family: 'ember', dmg: 4, burn: 3, text: 'Deal 4 damage. Apply 3 Burn.', up: { dmg: 2, burn: 2 } },
   ignite: { id: 'ignite', name: 'Ignite', cost: 1, type: 'skill', family: 'ember', burn: 6, text: 'Apply 6 Burn.', up: { burn: 3 } },
-  flare_up: { id: 'flare_up', name: 'Flare Up', cost: 0, type: 'skill', family: 'ember', burn: 2, draw: 1, text: 'Apply 2 Burn. Draw 1 card.', up: { burn: 2 } },
+  flare_up: { id: 'flare_up', name: 'Flare Up', cost: 0, type: 'skill', family: 'ember', burn: 2, text: 'Apply 2 Burn.', up: { burn: 2 } },
   wildfire: { id: 'wildfire', name: 'Wildfire', cost: 2, type: 'attack', family: 'ember', dmg: 8, burn: 4, all: true, text: 'Deal 8 damage and apply 4 Burn to ALL enemies.', up: { dmg: 3, burn: 2 } },
-  burnout: { id: 'burnout', name: 'Burnout', cost: 1, type: 'attack', family: 'ember', dmgPerBurn: 2, text: 'Deal damage equal to twice the target\'s Burn.', up: { dmgPerBurn: 1 } },
+  burnout: { id: 'burnout', name: 'Burnout', cost: 1, type: 'attack', family: 'ember', dmgPerBurn: 2, clearBurn: true, text: 'Detonate: deal 2× the target\'s Burn. Clear its Burn. Staggers a charging foe.', up: { dmgPerBurn: 1 } },
   ashen_ward: { id: 'ashen_ward', name: 'Ashen Ward', cost: 1, type: 'skill', family: 'ember', blockEqBurn: true, text: 'Gain Block equal to total Burn on all enemies.', up: { cost: 0 } },
   emberheart: { id: 'emberheart', name: 'Emberheart', cost: 2, type: 'power', family: 'ember', power: 'emberheart', text: 'Power: Burn you apply is increased by 1.', up: { cost: 1 } },
 
   // ---- Gale: draw, energy, vulnerable ----
   quick_cut: { id: 'quick_cut', name: 'Quick Cut', cost: 0, type: 'attack', family: 'gale', dmg: 3, text: 'Deal 3 damage.', up: { dmg: 2 } },
   gust: { id: 'gust', name: 'Gust', cost: 1, type: 'attack', family: 'gale', dmg: 5, draw: 1, text: 'Deal 5 damage. Draw 1 card.', up: { dmg: 3 } },
-  tailwind: { id: 'tailwind', name: 'Tailwind', cost: 1, type: 'skill', family: 'gale', energy: 1, draw: 2, text: 'Gain 1 Energy. Draw 2 cards.', up: { draw: 1 } },
+  tailwind: { id: 'tailwind', name: 'Tailwind', cost: 1, type: 'skill', family: 'gale', energy: 2, text: 'Gain 2 Energy.', up: { energy: 1 } },
   twin_gale: { id: 'twin_gale', name: 'Twin Gale', cost: 1, type: 'attack', family: 'gale', dmg: 3, hits: 2, text: 'Deal 3 damage twice.', up: { dmg: 1 } },
   expose: { id: 'expose', name: 'Expose', cost: 1, type: 'skill', family: 'gale', vuln: 2, text: 'Apply 2 Vulnerable.', up: { vuln: 1 } },
   slipstream: { id: 'slipstream', name: 'Slipstream', cost: 0, type: 'skill', family: 'gale', draw: 2, text: 'Draw 2 cards.', up: { draw: 1 } },
-  galeforce: { id: 'galeforce', name: 'Galeforce', cost: 2, type: 'attack', family: 'gale', dmg: 9, draw: 1, text: 'Deal 9 damage. Draw 1 card.', up: { dmg: 4 } },
+  galeforce: { id: 'galeforce', name: 'Galeforce', cost: 2, type: 'attack', family: 'gale', dmg: 9, text: 'Deal 9 damage.', up: { dmg: 4 } },
   storm_surge: { id: 'storm_surge', name: 'Storm Surge', cost: 3, type: 'attack', family: 'gale', dmg: 14, all: true, text: 'Deal 14 damage to ALL enemies.', up: { dmg: 5 } },
   kindling: { id: 'kindling', name: 'Kindling', cost: 1, type: 'power', family: 'gale', power: 'kindling', text: 'Power: At the start of your turn, apply 3 Burn to all enemies.', up: { cost: 0 } },
 
@@ -47,8 +49,7 @@ export const CARDS = {
   stoneskin: { id: 'stoneskin', name: 'Stoneskin', cost: 2, type: 'power', family: 'stone', power: 'stoneskin', text: 'Power: At the start of your turn, gain 4 Block.', up: { cost: 1 } },
 
   // ---- Utility ----
-  second_wind: { id: 'second_wind', name: 'Second Wind', cost: 1, type: 'skill', family: 'gale', heal: 4, draw: 1, text: 'Heal 4 HP. Draw 1 card.', up: { heal: 3 } },
-  recycle: { id: 'recycle', name: 'Recycle', cost: 0, type: 'skill', family: 'stone', draw: 2, exhaust: true, text: 'Draw 2 cards. Exhaust.', up: { draw: 1 } },
+  second_wind: { id: 'second_wind', name: 'Second Wind', cost: 1, type: 'skill', family: 'gale', heal: 6, text: 'Heal 6 HP.', up: { heal: 3 } },
 };
 
 export const CARD_LIST = Object.values(CARDS);

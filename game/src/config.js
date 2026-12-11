@@ -8,7 +8,6 @@ export const ENERGY_PER_TURN = 3;
 export const DRAW_PER_TURN = 5;
 export const HAND_CAP = 10;
 export const REST_HEAL_FRACTION = 0.3;
-export const REST_HEAL_BONUS_RELIC = 10; // Kindled Heart adds this much
 
 export const PALETTE = {
   bg: '#171310',
