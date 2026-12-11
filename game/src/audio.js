@@ -1,0 +1,58 @@
+// Tiny WebAudio synth: no audio files, just oscillator blips. Created lazily
+// on the first user gesture (browsers block audio before interaction).
+let ctx = null;
+let muted = false;
+
+export function isMuted() {
+  return muted;
+}
+
+export function toggleMute() {
+  muted = !muted;
+  return muted;
+}
+
+function ensureCtx() {
+  if (ctx) return ctx;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+  } catch {
+    ctx = null;
+  }
+  return ctx;
+}
+
+function blip(freq, dur, type, gain, when = 0) {
+  if (muted) return;
+  const ac = ensureCtx();
+  if (!ac) return;
+  try {
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    g.gain.setValueAtTime(gain, ac.currentTime + when);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + when + dur);
+    osc.connect(g).connect(ac.destination);
+    osc.start(ac.currentTime + when);
+    osc.stop(ac.currentTime + when + dur);
+  } catch {
+    // Audio is decoration; never let it break the game.
+  }
+}
+
+/** Play one of the game's named sounds. */
+export function playSound(name) {
+  switch (name) {
+    case 'play': blip(520, 0.09, 'triangle', 0.12); break;
+    case 'hit': blip(180, 0.12, 'sawtooth', 0.14); blip(120, 0.14, 'square', 0.08, 0.02); break;
+    case 'block': blip(300, 0.08, 'sine', 0.1); break;
+    case 'draw': blip(660, 0.06, 'sine', 0.06); break;
+    case 'win': blip(523, 0.12, 'triangle', 0.14); blip(659, 0.12, 'triangle', 0.14, 0.1); blip(784, 0.2, 'triangle', 0.14, 0.2); break;
+    case 'lose': blip(220, 0.3, 'sawtooth', 0.12); blip(165, 0.4, 'sawtooth', 0.1, 0.15); break;
+    case 'click': blip(440, 0.05, 'sine', 0.07); break;
+    case 'reward': blip(587, 0.1, 'triangle', 0.12); blip(880, 0.16, 'triangle', 0.12, 0.09); break;
+    default: break;
+  }
+}
