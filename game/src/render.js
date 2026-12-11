@@ -334,12 +334,15 @@ export function createRenderer(canvas) {
     // End Turn.
     const endDisabled = !!combat.result;
     button(1090, 640, 160, 44, 'End Turn  [E]', 'end-turn', null, { disabled: endDisabled, accent: PALETTE.ember });
-    // Hand.
+    // Hand. Wide hands compress so every card stays on screen.
     const hand = combat.piles.hand;
-    const totalW = hand.length * HAND_SPACING - 8;
+    const spacing = hand.length > 1
+      ? Math.min(HAND_SPACING, (1180 - CARD_W) / (hand.length - 1))
+      : HAND_SPACING;
+    const totalW = hand.length * spacing - (spacing - CARD_W);
     const startX = 640 - totalW / 2 + 4;
     hand.forEach((inst, i) => {
-      const x = startX + i * HAND_SPACING;
+      const x = startX + i * spacing;
       const hovered = game.hoverZone && game.hoverZone.action === 'play-card' && game.hoverZone.data === i;
       const selected = combat.selected === i;
       const stats = cardStats(inst);
