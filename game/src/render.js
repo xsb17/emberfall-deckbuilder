@@ -201,9 +201,13 @@ export function createRenderer(canvas) {
       });
       maxLife = 1.45; // the blast's best beats; smoke tail is cut
     } else if (item.effect === 'tornado') {
+      // Burn uses the effect's own fire ramp: omit `palette` entirely.
+      // Passing palette: undefined would overwrite the vendored default
+      // in its options merge and throw inside draw, freezing the frame loop.
+      const palette = TORNADO_PALETTES[item.aura || 'burn'];
       inst = createPixelfx(pixelfxTornado, {
         x: px, y: py, height: item.height || 68, seed: pixelfxSeed, light: 0.95,
-        palette: TORNADO_PALETTES[item.aura || 'burn'],
+        ...(palette ? { palette } : {}),
       });
       maxLife = 1.7;
     } else if (item.effect === 'chain') {
