@@ -45,20 +45,20 @@ export const FAMILY = {
 };
 
 // Card and hand layout (logical pixels on the 1280x720 field).
-export const CARD_W = 150;
-export const CARD_H = 196;
-export const HAND_Y = 500;
-export const HAND_SPACING = 158;
+export const CARD_W = 156;
+export const CARD_H = 202;
+export const HAND_Y = 496;
+export const HAND_SPACING = 164;
 
 // Enemy layout in combat.
-export const ENEMY_Y = 150;
-export const ENEMY_R = 52;
+export const ENEMY_Y = 238;
+export const ENEMY_R = 76;
 
 // Map layout.
-export const MAP_LEFT = 150;
-export const MAP_RIGHT = 1130;
-export const MAP_TOP = 165;
-export const MAP_BOTTOM = 600;
+export const MAP_LEFT = 175;
+export const MAP_RIGHT = 1105;
+export const MAP_TOP = 215;
+export const MAP_BOTTOM = 540;
 
 // Intent kinds.
 export const INTENT_ATTACK = 'attack';

@@ -6,7 +6,6 @@ import { startCombat, playCard, endTurn, aliveEnemies, combatOver } from './comb
 import { cardStats, CARD_LIST, makeCard } from './cards.js';
 import { makeEnemy } from './enemies.js';
 import { availableNodes } from './map.js';
-import { drawCards, discardHand } from './deck.js';
 
 /** The autopilot: play attacks at the weakest enemy, block when threatened, then end turn. */
 export function autopilotTurn(run, combat) {
@@ -62,17 +61,43 @@ export function stageShot(name, run, startRun, enterNode) {
     return 'title';
   }
   if (name === 'map') {
+    // A run under way: walk a real linked road three rooms deep, carrying
+    // relics and a grown deck, so the map shows progress and build depth.
     startRun(run);
-    const avail = availableNodes(run.map);
-    if (avail.length > 0) {
-      const node = avail[0];
+    run.relics = ['ember_charm', 'cinder_refund', 'gale_boots'];
+    run.deck.push(makeCard('burnout'), makeCard('ashfall'), makeCard('crosswind', true), makeCard('bulwark'));
+    run.hp = 54;
+    run.stats.kills = 7;
+    run.stats.roomsCleared = 3;
+    let node = availableNodes(run.map)[0];
+    for (let step = 0; step < 3 && node; step += 1) {
+      node.cleared = true;
       run.map.currentId = node.id;
       run.map.currentCol = node.col;
-      node.cleared = true;
-      run.floor = 1;
+      run.floor = step + 1;
+      const next = availableNodes(run.map);
+      node = next.find((n) => n.type === 'elite') || next[0];
     }
     run.screen = 'map';
     return 'map';
+  }
+  if (name === 'reward') {
+    // The build moment: an elite's relic plus three synergy cards to choose.
+    startRun(run);
+    run.relics = ['ember_charm', 'gale_boots'];
+    run.deck.push(makeCard('cinder_slash'), makeCard('ignite'), makeCard('expose'));
+    run.hp = 51;
+    run.floor = 3;
+    run.stats.kills = 6;
+    run.stats.roomsCleared = 2;
+    run.map.columns[0][0].cleared = true;
+    run.map.columns[1][0].cleared = true;
+    run.reward = {
+      cards: [makeCard('burnout', true), makeCard('kindling'), makeCard('shatter')],
+      relic: 'cinder_refund',
+    };
+    run.screen = 'reward';
+    return 'reward';
   }
   if (name === 'end') {
     // Autopilot whole runs until one wins the boss, then show its victory screen.
@@ -94,55 +119,57 @@ export function stageShot(name, run, startRun, enterNode) {
     run.screen = 'victory';
     return 'victory';
   }
-  // cover: mid-combat, full hand, two enemies with intents, energy and piles visible.
-  // Play exactly one real turn forward, then top the scene up to two living foes.
+  // cover: a full mid-run battle — three varied foes with intents, Burn
+  // stacks, relics in the top bar, a grown deck and a showcase hand.
   startRun(run);
-  enterNode(run, availableNodes(run.map)[0], { stageOnly: true });
-  let combat = run.combat;
-  const topUp = (c) => {
-    c.enemies = c.enemies.filter((e) => e.alive);
-    const pool = ['ash_hound', 'ember_bat', 'rust_brute'];
-    while (c.enemies.length < 2) c.enemies.push(makeEnemy(run.rng.pick(pool), run.rng));
-    c.enemies.forEach((e, i) => {
-      e.x = 640 + (i - (c.enemies.length - 1) / 2) * 280;
-      e.y = 150;
-    });
-  };
-  topUp(combat);
-  autopilotTurn(run, combat);
-  if (combatOver(combat)) {
-    // The autopilot finished the fight in one turn; stage a fresh combat instead.
-    startRun(run);
-    enterNode(run, availableNodes(run.map)[0], { stageOnly: true });
-    combat = run.combat;
-    topUp(combat);
-  } else {
-    combat.floats = [];
-    combat.log = [];
-    topUp(combat);
-    combat.block = 6;
-    drawCards(combat.piles, run.rng, Math.max(0, 5 - combat.piles.hand.length), 10);
-    combat.energy = combat.energyMax;
-  }
-  // The showcase: a burning, charging foe and Burnout in hand, selected, so
-  // the cover shows the detonate preview, a big Burn badge and a big intent.
-  const foes = aliveEnemies(combat);
-  if (foes.length > 0) {
-    const charger = foes[0];
-    charger.burn = 9;
-    charger.telegraph = { kind: 'big', dmg: 14, hits: 1 };
-    if (foes.length > 1) foes[1].burn = 4;
-  }
-  let burnoutIndex = combat.piles.hand.findIndex((inst) => inst.id === 'burnout');
-  if (burnoutIndex < 0) {
-    // Swap the weakest non-Burnout card out for Burnout (hand stays 5 cards).
-    const swap = combat.piles.hand.findIndex((inst) => inst.id !== 'burnout');
-    if (swap >= 0) {
-      combat.piles.hand[swap] = makeCard('burnout');
-      burnoutIndex = swap;
-    }
-  }
-  if (burnoutIndex >= 0) combat.selected = burnoutIndex;
+  run.relics = ['ember_charm', 'cinder_refund', 'ember_aegis'];
+  run.deck.push(makeCard('burnout'), makeCard('ashfall'), makeCard('crosswind'), makeCard('ember_plate'));
+  run.hp = 54;
+  run.floor = 3;
+  run.stats.kills = 7;
+  run.stats.roomsCleared = 2;
+  const firstNode = availableNodes(run.map)[0];
+  enterNode(run, firstNode, { stageOnly: true });
+  firstNode.cleared = true;
+  run.floor = 3;
+  const combat = run.combat;
+  combat.tier = 'normal';
+  combat.turn = 3;
+  const foeIds = ['ash_hound', 'rust_brute', 'ember_bat'];
+  combat.enemies = foeIds.map((id) => makeEnemy(id, run.rng, false, 'normal', 3));
+  combat.enemies.forEach((e, i) => {
+    e.x = [560, 840, 1120][i];
+    e.y = 238;
+  });
+  const [hound, brute, bat] = combat.enemies;
+  hound.burn = 6;
+  hound.hp = Math.max(8, hound.hp - 11);
+  brute.burn = 9;
+  brute.hp = Math.max(14, brute.hp - 16);
+  brute.telegraph = { kind: 'big', dmg: 15, hits: 1 };
+  brute.block = 8;
+  bat.burn = 4;
+  bat.vuln = 2;
+  combat.block = 9;
+  combat.powers = { kindling: true };
+  combat.energy = combat.energyMax;
+  combat.log = [
+    'Kindling applies 3 Burn to all enemies.',
+    'Ashfall sets the whole field alight.',
+    'Rust Brute raises its fists...',
+  ];
+  combat.floats = [
+    { x: bat.x - 64, y: 152, text: '-4 burn', color: '#e86a2c', life: 0.92, size: 21 },
+    { x: hound.x + 24, y: 168, text: '-12', color: '#ffb347', life: 0.85, size: 24 },
+  ];
+  // A hand that shows all three families and the detonate payoff, selected.
+  combat.piles.hand = [
+    makeCard('burnout'), makeCard('ashfall'), makeCard('crosswind'),
+    makeCard('ember_plate'), makeCard('wildfire'),
+  ];
+  combat.piles.draw = combat.piles.draw.slice(0, 4);
+  combat.piles.discard = [makeCard('guard'), makeCard('ember_strike'), makeCard('slipstream')];
+  combat.selected = 0;
   run.screen = 'combat';
   return 'combat';
 }

@@ -27,6 +27,8 @@ export const CARDS = {
   burnout: { id: 'burnout', name: 'Burnout', cost: 1, type: 'attack', family: 'ember', dmgPerBurn: 2, clearBurn: true, text: 'Detonate: deal 2× the target\'s Burn. Clear its Burn. Staggers a charging foe.', up: { dmgPerBurn: 1 } },
   ashen_ward: { id: 'ashen_ward', name: 'Ashen Ward', cost: 1, type: 'skill', family: 'ember', blockEqBurn: true, text: 'Gain Block equal to total Burn on all enemies.', up: { cost: 0 } },
   emberheart: { id: 'emberheart', name: 'Emberheart', cost: 2, type: 'power', family: 'ember', power: 'emberheart', text: 'Power: Burn you apply is increased by 1.', up: { cost: 1 } },
+  ashfall: { id: 'ashfall', name: 'Ashfall', cost: 1, type: 'skill', family: 'ember', burnAll: 3, text: 'Apply 3 Burn to ALL enemies.', up: { burnAll: 2 } },
+  ember_plate: { id: 'ember_plate', name: 'Ember Plate', cost: 1, type: 'skill', family: 'ember', block: 6, burnAll: 2, text: 'Gain 6 Block. Apply 2 Burn to ALL enemies.', up: { block: 3, burnAll: 1 } },
 
   // ---- Gale: draw, energy, vulnerable ----
   quick_cut: { id: 'quick_cut', name: 'Quick Cut', cost: 0, type: 'attack', family: 'gale', dmg: 3, text: 'Deal 3 damage.', up: { dmg: 2 } },
@@ -38,6 +40,7 @@ export const CARDS = {
   galeforce: { id: 'galeforce', name: 'Galeforce', cost: 2, type: 'attack', family: 'gale', dmg: 9, text: 'Deal 9 damage.', up: { dmg: 4 } },
   storm_surge: { id: 'storm_surge', name: 'Storm Surge', cost: 3, type: 'attack', family: 'gale', dmg: 14, all: true, text: 'Deal 14 damage to ALL enemies.', up: { dmg: 5 } },
   kindling: { id: 'kindling', name: 'Kindling', cost: 1, type: 'power', family: 'gale', power: 'kindling', text: 'Power: At the start of your turn, apply 3 Burn to all enemies.', up: { cost: 0 } },
+  crosswind: { id: 'crosswind', name: 'Crosswind', cost: 1, type: 'attack', family: 'gale', dmg: 4, draw: 1, vuln: 1, text: 'Deal 4 damage. Apply 1 Vulnerable. Draw 1 card.', up: { dmg: 2, vuln: 1 } },
 
   // ---- Stone: block and retaliation ----
   guard: { id: 'guard', name: 'Guard', cost: 1, type: 'skill', family: 'stone', block: 6, text: 'Gain 6 Block.', up: { block: 3 } },
@@ -47,6 +50,7 @@ export const CARDS = {
   shatter: { id: 'shatter', name: 'Shatter', cost: 2, type: 'attack', family: 'stone', dmgEqBlock: true, text: 'Deal damage equal to your Block.', up: { cost: 1 } },
   heavy_slam: { id: 'heavy_slam', name: 'Heavy Slam', cost: 2, type: 'attack', family: 'stone', dmg: 11, text: 'Deal 11 damage.', up: { dmg: 4 } },
   stoneskin: { id: 'stoneskin', name: 'Stoneskin', cost: 2, type: 'power', family: 'stone', power: 'stoneskin', text: 'Power: At the start of your turn, gain 4 Block.', up: { cost: 1 } },
+  bulwark: { id: 'bulwark', name: 'Bulwark', cost: 2, type: 'skill', family: 'stone', block: 7, strength: 1, text: 'Gain 7 Block. Gain 1 Strength.', up: { block: 4 } },
 
   // ---- Utility ----
   second_wind: { id: 'second_wind', name: 'Second Wind', cost: 1, type: 'skill', family: 'gale', heal: 6, text: 'Heal 6 HP.', up: { heal: 3 } },

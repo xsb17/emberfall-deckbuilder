@@ -30,8 +30,9 @@ export function startCombat(run, tier, floor) {
   const rng = run.rng;
   const enemies = rollEncounter(rng, tier, floor);
   // Lay enemies out across the field; the renderer uses these coordinates.
+  const spots = enemies.length === 1 ? [880] : enemies.length === 2 ? [700, 1020] : [560, 840, 1120];
   enemies.forEach((e, i) => {
-    e.x = 640 + (i - (enemies.length - 1) / 2) * 280;
+    e.x = spots[i] ?? 880;
     e.y = ENEMY_Y;
   });
   const combat = {
@@ -59,6 +60,10 @@ export function startCombat(run, tier, floor) {
     combat.log.push('Ember Charm kindles every enemy.');
   }
   startTurn(run, combat);
+  if (hasRelic(run, 'stone_heart')) {
+    combat.block += 8;
+    combat.log.push('Stone Heart grants 8 Block.');
+  }
   return combat;
 }
 
@@ -67,7 +72,7 @@ export function startTurn(run, combat) {
   combat.block = 0;
   combat.energy = combat.energyMax;
   combat.selected = -1;
-  const draw = DRAW_PER_TURN;
+  const draw = DRAW_PER_TURN + (combat.turn === 1 && hasRelic(run, 'gale_boots') ? 1 : 0);
   drawCards(combat.piles, run.rng, draw, HAND_CAP);
   if (combat.powers.stoneskin) {
     addBlock(run, combat, 4);
@@ -119,7 +124,7 @@ function dealDamageToEnemy(run, combat, enemy, base, opts = {}) {
   // Attacking a thorny enemy hurts the attacker.
   if (remaining > 0 && enemy.thorns > 0 && enemy.alive) {
     run.hp -= enemy.thorns;
-    floatText(combat, 270, 300, `-${enemy.thorns} thorns`, '#7fc97f');
+    floatText(combat, 250, 300, `-${enemy.thorns} thorns`, '#7fc97f');
     run.stats.damageTaken += enemy.thorns;
   }
   if (enemy.hp <= 0) {
@@ -143,7 +148,7 @@ function dealDamageToPlayer(run, combat, amount, attacker) {
     combat.events.push('block');
   }
   run.hp -= remaining;
-  floatText(combat, 270, 300, remaining > 0 ? `-${remaining}` : 'Blocked', remaining > 0 ? '#e5484d' : '#7fa8c9');
+  floatText(combat, 250, 300, remaining > 0 ? `-${remaining}` : 'Blocked', remaining > 0 ? '#e5484d' : '#7fa8c9');
   combat.shake = Math.max(combat.shake, 5);
   run.stats.damageTaken += remaining;
   if (attacker && combat.thorns > 0 && attacker.alive) {
@@ -245,7 +250,7 @@ export function playCard(run, combat, handIndex, targetIndex) {
   if (card.strength) combat.strength += card.strength;
   if (card.heal) {
     run.hp = Math.min(run.maxHp, run.hp + card.heal);
-    floatText(combat, 270, 300, `+${card.heal}`, '#7fc97f');
+    floatText(combat, 250, 300, `+${card.heal}`, '#7fc97f');
   }
   if (card.power) {
     combat.powers[card.power] = true;
@@ -328,7 +333,7 @@ function enemyAct(run, combat, enemy) {
       break;
     case 'debuff':
       combat.vuln += move.vuln;
-      floatText(combat, 270, 300, 'Vulnerable!', '#c98ae8');
+      floatText(combat, 250, 300, 'Vulnerable!', '#c98ae8');
       break;
     case 'heal':
       enemy.hp = Math.min(enemy.maxHp, enemy.hp + move.amount);
