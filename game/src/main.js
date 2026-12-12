@@ -105,7 +105,7 @@ function createRun(seedValue) {
       this.stats.roomsCleared += 1;
       const relic = (tier === 'elite') ? rollRelic(this.rng, this.relics) : null;
       if (relic) this.relics.push(relic.id);
-      this.reward = { cards: rollRewardCards(this.rng), relic: relic ? relic.id : null };
+      this.reward = { cards: rollRewardCards(this.rng), relic: relic ? relic.id : null, elite: tier === 'elite' };
       this.combat = null;
       this.screen = SCREEN_REWARD;
     },

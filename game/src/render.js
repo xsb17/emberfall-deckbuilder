@@ -1008,13 +1008,57 @@ export function createRenderer(canvas) {
       640, 124, 15, PALETTE.inkDim, 'center');
     const map = run.map;
     const avail = availableNodes(map).map((n) => n.id);
-    // Map panel.
-    ctx.fillStyle = 'rgba(14,9,6,0.55)';
-    rr(ctx, 96, 148, 1088, 452, 18);
+    // Map panel: a filled parchment of the waste, not an empty box.
+    const panelGrad = ctx.createLinearGradient(0, 140, 0, 602);
+    panelGrad.addColorStop(0, 'rgba(38,24,15,0.88)');
+    panelGrad.addColorStop(0.55, 'rgba(24,15,10,0.88)');
+    panelGrad.addColorStop(1, 'rgba(14,9,6,0.92)');
+    ctx.fillStyle = panelGrad;
+    rr(ctx, 64, 140, 1152, 462, 18);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(122,90,58,0.65)';
+    ctx.save();
+    rr(ctx, 64, 140, 1152, 462, 18);
+    ctx.clip();
+    // Ember sun glow behind the boss end of the road.
+    const sun = ctx.createRadialGradient(1105, 353, 20, 1105, 353, 340);
+    sun.addColorStop(0, 'rgba(232,106,44,0.30)');
+    sun.addColorStop(1, 'rgba(232,106,44,0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(64, 140, 1152, 462);
+    // Ruined skyline along the panel floor.
+    ctx.fillStyle = 'rgba(10,6,4,0.55)';
+    const towers = [[90, 70], [210, 110], [350, 64], [500, 96], [660, 72], [820, 118], [980, 80], [1120, 104]];
+    for (const [tx, th] of towers) {
+      ctx.fillRect(tx, 602 - th, 54, th);
+      ctx.beginPath();
+      ctx.moveTo(tx - 6, 602 - th);
+      ctx.lineTo(tx + 27, 602 - th - 26);
+      ctx.lineTo(tx + 60, 602 - th);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Ash drifts: deterministic speckles so the panel reads as terrain.
+    for (let i = 0; i < 260; i += 1) {
+      const ax = 80 + ((i * 173) % 1120);
+      const ay = 156 + ((i * 97) % 430);
+      ctx.fillStyle = i % 5 === 0 ? 'rgba(255,179,71,0.35)' : 'rgba(201,180,154,0.16)';
+      ctx.beginPath();
+      ctx.arc(ax, ay, i % 5 === 0 ? 2.2 : 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Faint column guides under each room column.
+    ctx.strokeStyle = 'rgba(201,180,154,0.10)';
+    ctx.lineWidth = 1.5;
+    for (const col of map.columns) {
+      ctx.beginPath();
+      ctx.moveTo(col[0].x, 158);
+      ctx.lineTo(col[0].x, 584);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(122,90,58,0.8)';
     ctx.lineWidth = 2;
-    rr(ctx, 96, 148, 1088, 452, 18);
+    rr(ctx, 64, 140, 1152, 462, 18);
     ctx.stroke();
     // Roads: glow underlay, travelled roads brighter.
     for (const col of map.columns) {
@@ -1023,15 +1067,16 @@ export function createRenderer(canvas) {
           const target = map.columns.flat().find((n) => n.id === linkId);
           if (!target) continue;
           const travelled = node.cleared && (target.cleared || map.currentId === target.id);
-          ctx.strokeStyle = travelled ? 'rgba(255,179,71,0.28)' : 'rgba(107,84,58,0.3)';
+          const toAvail = map.currentId === node.id && avail.includes(target.id);
+          ctx.strokeStyle = toAvail ? 'rgba(255,179,71,0.45)' : travelled ? 'rgba(255,179,71,0.28)' : 'rgba(107,84,58,0.3)';
           ctx.lineWidth = 9;
           ctx.beginPath();
           ctx.moveTo(node.x, node.y);
           ctx.lineTo(target.x, target.y);
           ctx.stroke();
-          ctx.strokeStyle = travelled ? PALETTE.mapRoadDone : PALETTE.mapRoad;
+          ctx.strokeStyle = toAvail ? PALETTE.emberBright : travelled ? PALETTE.mapRoadDone : PALETTE.mapRoad;
           ctx.lineWidth = 3.5;
-          ctx.setLineDash(travelled ? [] : [7, 6]);
+          ctx.setLineDash(travelled || toAvail ? [] : [7, 6]);
           ctx.beginPath();
           ctx.moveTo(node.x, node.y);
           ctx.lineTo(target.x, target.y);
@@ -1046,7 +1091,7 @@ export function createRenderer(canvas) {
         const isAvail = avail.includes(node.id);
         const isCurrent = map.currentId === node.id;
         const isDone = node.cleared;
-        const r = node.type === 'boss' ? 46 : node.type === 'elite' ? 36 : 32;
+        const r = node.type === 'boss' ? 56 : node.type === 'elite' ? 46 : 42;
         if (isAvail) {
           const pulse = 1 + Math.sin(t * 4.5) * 0.1;
           ctx.strokeStyle = 'rgba(255,179,71,0.75)';
@@ -1075,15 +1120,24 @@ export function createRenderer(canvas) {
         ctx.beginPath();
         ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
         ctx.stroke();
-        text(ctx, NODE_GLYPHS[node.type], node.x, node.y + 1, node.type === 'boss' ? 38 : 27,
+        if (node.type === 'treasure') {
+          ctx.strokeStyle = PALETTE.gold;
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r + 9, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        text(ctx, NODE_GLYPHS[node.type], node.x, node.y + 1, node.type === 'boss' ? 44 : 34,
           isDone ? PALETTE.inkFaint : PALETTE.ink, 'center');
         if (isDone) text(ctx, '✓', node.x + r * 0.72, node.y - r * 0.72, 17, PALETTE.good, 'center', 'bold');
         // Label pill under the node.
-        const label = NODE_LABELS[node.type] + (node.type === 'boss' ? ' — Ashen King' : '');
+        const label = NODE_LABELS[node.type] + (node.type === 'boss' ? ' — Ashen King' : node.type === 'treasure' ? ' — relic' : node.type === 'elite' ? ' — relic' : '');
         ctx.font = 'bold 13.5px Georgia, serif';
         const lw = ctx.measureText(label).width + 22;
         pill(ctx, node.x - lw / 2, node.y + r + 8, label,
-          { size: 13.5, color: isAvail ? PALETTE.ink : PALETTE.inkFaint, edge: isAvail ? PALETTE.ember : PALETTE.panelEdge });
+          { size: 13.5, color: isAvail ? PALETTE.ink : PALETTE.inkFaint, edge: node.type === 'treasure' ? PALETTE.gold : isAvail ? PALETTE.ember : PALETTE.panelEdge });
         if (isCurrent) displayText(ctx, '▼ YOU ARE HERE', node.x, node.y - r - 18, 14, PALETTE.energy);
         if (isAvail) zones.push({ x: node.x - r, y: node.y - r, w: r * 2, h: r * 2, action: 'map-node', data: node.id });
       }
@@ -1118,7 +1172,7 @@ export function createRenderer(canvas) {
       640, 262, 18, PALETTE.ink, 'center', 'bold');
     displayText(ctx, 'Stack Burn  →  DETONATE  →  stagger their biggest attack', 640, 300, 21, PALETTE.emberBright);
     // Feature strip: the game's depth, readable at a glance.
-    const features = ['🂡 29 CARDS', '⚔ 5 FOES + BOSS', '🏆 6 RELICS', '🗺 BRANCHING MAP', '🔥 3 CARD FAMILIES'];
+    const features = ['🂡 29 CARDS', '⚔ 3 FOES + ELITE + BOSS', '🏆 6 RELICS', '🗺 BRANCHING MAP', '🔥 3 CARD FAMILIES'];
     ctx.font = 'bold 15px Georgia, serif';
     const widths = features.map((f) => ctx.measureText(f).width + 28);
     let fx = 640 - (widths.reduce((a, b) => a + b, 0) + (features.length - 1) * 12) / 2;
@@ -1137,7 +1191,7 @@ export function createRenderer(canvas) {
   function drawReward(game) {
     const run = game.run;
     drawTopBar(game);
-    displayText(ctx, game.reward.treasure ? '💎 TREASURE — choose a card' : '🏆 BATTLE WON — choose a card',
+    displayText(ctx, game.reward.treasure ? '💎 TREASURE — choose a card' : game.reward.elite ? '💀 ELITE FELLED — choose a card' : '🏆 BATTLE WON — choose a card',
       640, 104, 32, PALETTE.good);
     text(ctx, `Add one card to your deck of ${run.deck.length}, or skip. Elites and treasure also grant a relic.`,
       640, 140, 16, PALETTE.inkDim, 'center');

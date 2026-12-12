@@ -57,8 +57,8 @@ export const ENEMY_R = 76;
 // Map layout.
 export const MAP_LEFT = 175;
 export const MAP_RIGHT = 1105;
-export const MAP_TOP = 215;
-export const MAP_BOTTOM = 540;
+export const MAP_TOP = 228;
+export const MAP_BOTTOM = 488;
 
 // Intent kinds.
 export const INTENT_ATTACK = 'attack';

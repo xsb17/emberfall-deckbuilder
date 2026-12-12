@@ -132,11 +132,27 @@ export function enemyIntent(enemy) {
   return moves[enemy.moveIndex % moves.length];
 }
 
-/** Roll an encounter: 1-2 enemies from the pool for the tier and floor. */
+/**
+ * Roll an encounter from the pool for the tier and floor. Early rooms hold
+ * 1-2 foes; from the third room on, a normal battle can field all three
+ * archetypes at once — a pack, each at reduced HP so the fight stays fair.
+ */
 export function rollEncounter(rng, tier, floor) {
   const pool = POOLS[tier] || POOLS.normal;
-  const count = tier === 'boss' ? 1 : (floor >= 4 && rng.next() < 0.45 ? 2 : (rng.next() < 0.3 ? 2 : 1));
-  const ids = rng.shuffle(pool).slice(0, count);
   if (tier === 'boss') return [makeEnemy('ashen_king', rng, false, 'boss', floor)];
-  return ids.map((id) => makeEnemy(id, rng, tier === 'elite', tier, floor));
+  if (tier === 'elite') return [makeEnemy('grave_knight', rng, true, tier, floor)];
+  let count = 1;
+  const roll = rng.next();
+  if (floor >= 3 && roll < 0.4) count = 3;
+  else if (floor >= 3 ? roll < 0.75 : roll < 0.3) count = 2;
+  const ids = rng.shuffle(pool.slice()).slice(0, count);
+  const pack = count === 3;
+  return ids.map((id) => {
+    const enemy = makeEnemy(id, rng, false, tier, floor);
+    if (pack) {
+      enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * 0.62));
+      enemy.hp = enemy.maxHp;
+    }
+    return enemy;
+  });
 }

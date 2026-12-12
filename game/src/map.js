@@ -4,7 +4,7 @@
 // node linked from the one they stand on.
 import { MAP_LEFT, MAP_RIGHT, MAP_TOP, MAP_BOTTOM } from './config.js';
 
-// Column layout: each entry lists the node types in that column. Nine rooms:
+// Column layout: each entry lists the node types in that column. Six rooms on a road:
 // the road opens with a battle, then forces a choice — elite for a relic or
 // rest — then battle or treasure, rest or event, one last elite, and the boss.
 const COLUMNS = [
@@ -81,7 +81,9 @@ export function findNode(map, id) {
 }
 
 export function mapProgress(map) {
-  const total = map.columns.flat().length;
+  // A road visits one room per column, so progress is out of the column
+  // count (6 rooms), not out of every node drawn on the map.
+  const total = map.columns.length;
   const done = map.columns.flat().filter((n) => n.cleared).length;
   return { done, total };
 }

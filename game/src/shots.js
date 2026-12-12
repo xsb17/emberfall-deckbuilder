@@ -51,6 +51,16 @@ export function autopilotCombat(run, combat) {
   return combat.result;
 }
 
+
+/** The one staged run behind every screenshot: same HP, deck and relics. */
+function stageRun(run, startRun) {
+  startRun(run);
+  run.relics = ['ember_charm', 'cinder_refund', 'ember_aegis'];
+  run.deck.push(makeCard('burnout'), makeCard('ashfall'), makeCard('crosswind'), makeCard('ember_plate'));
+  run.hp = 54;
+  run.stats.kills = 7;
+}
+
 /**
  * Stage a screenshot scene on a fresh run. Returns the screen to draw.
  * `startRun` and `enterNode` are main.js helpers, passed in to avoid a cycle.
@@ -61,40 +71,33 @@ export function stageShot(name, run, startRun, enterNode) {
     return 'title';
   }
   if (name === 'map') {
-    // A run under way: walk a real linked road three rooms deep, carrying
-    // relics and a grown deck, so the map shows progress and build depth.
-    startRun(run);
-    run.relics = ['ember_charm', 'cinder_refund', 'gale_boots'];
-    run.deck.push(makeCard('burnout'), makeCard('ashfall'), makeCard('crosswind', true), makeCard('bulwark'));
-    run.hp = 54;
-    run.stats.kills = 7;
+    // After the room-3 pack battle: three rooms cleared, choosing room 4,
+    // with both linked next rooms glowing.
+    stageRun(run, startRun);
+    run.floor = 3;
     run.stats.roomsCleared = 3;
-    let node = availableNodes(run.map)[0];
-    for (let step = 0; step < 3 && node; step += 1) {
-      node.cleared = true;
-      run.map.currentId = node.id;
-      run.map.currentCol = node.col;
-      run.floor = step + 1;
-      const next = availableNodes(run.map);
-      node = next.find((n) => n.type === 'elite') || next[0];
-    }
+    const road = [run.map.columns[0][0], run.map.columns[1][0], run.map.columns[2][0]];
+    for (const node of road) { node.cleared = true; node.visited = true; }
+    const current = road[2];
+    run.map.currentId = current.id;
+    run.map.currentCol = current.col;
+    current.links = run.map.columns[3].map((n) => n.id);
     run.screen = 'map';
     return 'map';
   }
   if (name === 'reward') {
-    // The build moment: an elite's relic plus three synergy cards to choose.
-    startRun(run);
-    run.relics = ['ember_charm', 'gale_boots'];
-    run.deck.push(makeCard('cinder_slash'), makeCard('ignite'), makeCard('expose'));
-    run.hp = 51;
-    run.floor = 3;
-    run.stats.kills = 6;
+    // Room 2's elite just felled: its relic gained, three synergy cards offered.
+    stageRun(run, startRun);
+    run.floor = 2;
     run.stats.roomsCleared = 2;
     run.map.columns[0][0].cleared = true;
     run.map.columns[1][0].cleared = true;
+    run.map.currentId = run.map.columns[1][0].id;
+    run.map.currentCol = 1;
     run.reward = {
       cards: [makeCard('burnout', true), makeCard('kindling'), makeCard('shatter')],
       relic: 'cinder_refund',
+      elite: true,
     };
     run.screen = 'reward';
     return 'reward';
@@ -119,24 +122,24 @@ export function stageShot(name, run, startRun, enterNode) {
     run.screen = 'victory';
     return 'victory';
   }
-  // cover: a full mid-run battle — three varied foes with intents, Burn
-  // stacks, relics in the top bar, a grown deck and a showcase hand.
-  startRun(run);
-  run.relics = ['ember_charm', 'cinder_refund', 'ember_aegis'];
-  run.deck.push(makeCard('burnout'), makeCard('ashfall'), makeCard('crosswind'), makeCard('ember_plate'));
-  run.hp = 54;
-  run.floor = 3;
-  run.stats.kills = 7;
+  // cover: the room-3 pack battle — all three archetypes at once (a real
+  // late-battle roll, pack-scaled), Burn stacks, relics, a grown deck.
+  stageRun(run, startRun);
+  run.floor = 2;
   run.stats.roomsCleared = 2;
-  const firstNode = availableNodes(run.map)[0];
-  enterNode(run, firstNode, { stageOnly: true });
-  firstNode.cleared = true;
-  run.floor = 3;
+  run.map.columns[0][0].cleared = true;
+  run.map.columns[1][0].cleared = true;
+  enterNode(run, run.map.columns[2][0], { stageOnly: true });
   const combat = run.combat;
-  combat.tier = 'normal';
+  combat.tier = 'easy';
   combat.turn = 3;
   const foeIds = ['ash_hound', 'rust_brute', 'ember_bat'];
-  combat.enemies = foeIds.map((id) => makeEnemy(id, run.rng, false, 'normal', 3));
+  combat.enemies = foeIds.map((id) => {
+    const enemy = makeEnemy(id, run.rng, false, 'easy', 3);
+    enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * 0.62));
+    enemy.hp = enemy.maxHp;
+    return enemy;
+  });
   combat.enemies.forEach((e, i) => {
     e.x = [560, 840, 1120][i];
     e.y = 238;
