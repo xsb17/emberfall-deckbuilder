@@ -203,7 +203,10 @@ function countReaction(run, combat) {
 function countChain(run, combat) {
   combat.chain = (combat.chain || 0) + 1;
   if (combat.chain === 3 || combat.chain === 5 || combat.chain === 10) {
-    floatText(combat, 640, 150, `🔥 CHAIN x${combat.chain}!`, '#ffb347', 40,
+    // Upper-left clear zone: right of the battle log (ends x=348),
+    // left of the first intent bubble (starts x=506), above the foe
+    // damage floats — never over the log, an intent, or OVERLOAD!.
+    floatText(combat, 435, 150, `🔥 CHAIN x${combat.chain}!`, '#ffb347', 30,
       { decay: 0.7, pop: 0.7, rise: 24 });
     combat.events.push(`chain${combat.chain}`);
     combat.shake = Math.max(combat.shake, 8);

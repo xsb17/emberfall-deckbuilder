@@ -550,29 +550,44 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, 0, W, 60);
     ctx.fillStyle = 'rgba(232,106,44,0.5)';
     ctx.fillRect(0, 59, W, 1.5);
-    text(ctx, '❤', 24, 31, 22, PALETTE.hp);
-    bar(ctx, 50, 18, 225, 24, run.hp / run.maxHp, PALETTE.hp, PALETTE.hpBg);
-    displayText(ctx, `${run.hp} / ${run.maxHp}`, 162, 31, 16, PALETTE.ink);
+    text(ctx, '❤', 22, 31, 22, PALETTE.hp);
+    bar(ctx, 46, 18, 182, 24, run.hp / run.maxHp, PALETTE.hp, PALETTE.hpBg);
+    displayText(ctx, `${run.hp} / ${run.maxHp}`, 137, 31, 16, PALETTE.ink);
     const sigilGlyphs = (run.sigils || []).slice(0, 4)
       .map((id) => sigilDef(id).glyph).join('');
-    const lvW = pill(ctx, 288, 13,
+    const lvW = pill(ctx, 240, 13,
       `✦ Lv.${keeperLevel(run)}${sigilGlyphs ? ` ${sigilGlyphs}` : ''}`,
       { size: 14.5, color: PALETTE.gold, edge: PALETTE.gold });
-    text(ctx, `Floor ${run.act}  •  Rooms ${run.stats.roomsCleared}/${TOTAL_ROOMS}`,
-      288 + lvW + 14, 31, 15.5, PALETTE.inkDim, 'left', 'bold');
-    text(ctx, `RELICS ${run.relics.length}/${RELIC_LIST.length}`, 648, 31, 13, PALETTE.gold, 'right', 'bold');
+    // Floor/Rooms gets the measured slot between the Lv pill and the
+    // RELICS label; shrink its font rather than ever overlap either.
+    const relicsLabel = `RELICS ${run.relics.length}/${RELIC_LIST.length}`;
+    ctx.font = 'bold 13px Georgia, serif';
+    const relicsLabelW = ctx.measureText(relicsLabel).width;
+    const floorLabel = `Floor ${run.act} • Rooms ${run.stats.roomsCleared}/${TOTAL_ROOMS}`;
+    const floorX = 240 + lvW + 12;
+    const floorSlot = 648 - relicsLabelW - 12 - floorX;
+    let floorSize = 15;
+    ctx.font = `bold ${floorSize}px Georgia, serif`;
+    const floorW = ctx.measureText(floorLabel).width;
+    if (floorW > floorSlot) floorSize = Math.max(11, floorSize * floorSlot / floorW);
+    text(ctx, floorLabel, floorX, 31, floorSize, PALETTE.inkDim, 'left', 'bold');
+    text(ctx, relicsLabel, 648, 31, 13, PALETTE.gold, 'right', 'bold');
+    // Relic icons share the strip up to the Deck pill; spacing shrinks
+    // as the collection grows so icons never run under it.
+    const iconStep = Math.min(44, 276 / Math.max(1, run.relics.length));
+    const iconBox = Math.min(38, iconStep - 6);
     let rx = 660;
     for (const id of run.relics) {
       const relic = relicDef(id);
       ctx.fillStyle = '#2a2019';
-      rr(ctx, rx, 11, 38, 38, 8);
+      rr(ctx, rx, 31 - iconBox / 2, iconBox, iconBox, 8);
       ctx.fill();
       ctx.strokeStyle = PALETTE.gold;
       ctx.lineWidth = 1.6;
-      rr(ctx, rx, 11, 38, 38, 8);
+      rr(ctx, rx, 31 - iconBox / 2, iconBox, iconBox, 8);
       ctx.stroke();
-      text(ctx, relic.glyph, rx + 19, 31, 20, PALETTE.ink, 'center');
-      rx += 44;
+      text(ctx, relic.glyph, rx + iconBox / 2, 31, Math.min(20, iconBox * 0.55), PALETTE.ink, 'center');
+      rx += iconStep;
     }
     pill(ctx, 946, 13, `🂡 Deck ${run.deck.length} cards`, { size: 14, color: PALETTE.ink });
     button(1120, 11, 140, 38, isMuted() ? '🔇 Muted' : '🔊 Sound', 'mute', null, { size: 14 });
@@ -985,10 +1000,17 @@ export function createRenderer(canvas) {
       : combat.tier === 'trial' ? '⚜ TRIAL — sigil at stake'
         : combat.tier === 'elite' ? '💀 ELITE BATTLE' : '⚔ BATTLE';
     const reactionCount = game.run.stats.reactions || 0;
-    pill(ctx, 18, 72, `${banner}   •   Turn ${combat.turn}`
-      + ((combat.chain || 0) >= 2 ? `   •   🔥 CHAIN x${combat.chain}` : '')
-      + (reactionCount > 0 ? `   •   ⚡ Reactions ×${reactionCount}` : ''),
-      { size: 17, color: combat.tier === 'boss' ? PALETTE.gold : PALETTE.ink, edge: PALETTE.ember });
+    const bannerLabel = `${banner} • Turn ${combat.turn}`
+      + ((combat.chain || 0) >= 2 ? ` • 🔥 CHAIN x${combat.chain}` : '')
+      + (reactionCount > 0 ? ` • ⚡ Reactions ×${reactionCount}` : '');
+    // Cap the banner at x=498 so it never slides under the first foe's
+    // intent bubble (leftmost bubble starts at x=506 in a 3-foe pack).
+    let bannerSize = 17;
+    ctx.font = `bold ${bannerSize}px Georgia, serif`;
+    const bannerW = ctx.measureText(bannerLabel).width + 26;
+    if (bannerW > 480) bannerSize = Math.max(12, bannerSize * 454 / (bannerW - 26));
+    pill(ctx, 18, 72, bannerLabel,
+      { size: bannerSize, color: combat.tier === 'boss' ? PALETTE.gold : PALETTE.ink, edge: PALETTE.ember });
     const logs = combat.log.slice(-3);
     if (logs.length > 0) {
       ctx.fillStyle = 'rgba(14,9,6,0.66)';
