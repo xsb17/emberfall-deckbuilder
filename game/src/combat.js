@@ -221,9 +221,9 @@ function countChain(run, combat) {
   combat.chain = (combat.chain || 0) + 1;
   if ([3, 5, 8, 10].includes(combat.chain)) {
     // Upper-left clear zone: right of the battle log (ends x=348),
-    // left of the first intent bubble (starts x=506), above the foe
-    // damage floats — never over the log, an intent, or OVERLOAD!.
-    floatText(combat, 435, 150, `🔥 CHAIN x${combat.chain}!`, '#ffb347', 30,
+    // below the intent bubbles (bottom y=127), above the foe damage
+    // floats — never over the log's lines, an intent, or OVERLOAD!.
+    floatText(combat, 448, 148, `🔥 CHAIN x${combat.chain}!`, '#ffb347', 27,
       { decay: 0.7, pop: 0.7, rise: 24 });
     combat.events.push(`chain${combat.chain}`);
     combat.shake = Math.max(combat.shake, 8);

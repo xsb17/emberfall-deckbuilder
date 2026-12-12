@@ -1000,15 +1000,22 @@ export function createRenderer(canvas) {
       : combat.tier === 'trial' ? '⚜ TRIAL — sigil at stake'
         : combat.tier === 'elite' ? '💀 ELITE BATTLE' : '⚔ BATTLE';
     const reactionCount = game.run.stats.reactions || 0;
+    const chainShown = (combat.chain || 0) >= 2;
+    // Chain segment already implies reactions; showing both overflowed
+    // the banner under the first foe's intent bubble.
     const bannerLabel = `${banner} • Turn ${combat.turn}`
-      + ((combat.chain || 0) >= 2 ? ` • 🔥 CHAIN x${combat.chain} (+${Math.round((chainBonus(combat) - 1) * 100)}% reactions)` : '')
-      + (reactionCount > 0 ? ` • ⚡ Reactions ×${reactionCount}` : '');
-    // Cap the banner at x=498 so it never slides under the first foe's
-    // intent bubble (leftmost bubble starts at x=506 in a 3-foe pack).
+      + (chainShown ? ` • 🔥 CHAIN x${combat.chain} (+${Math.round((chainBonus(combat) - 1) * 100)}% reactions)` : '')
+      + (!chainShown && reactionCount > 0 ? ` • ⚡ Reactions ×${reactionCount}` : '');
+    // Cap the banner before the leftmost foe's intent bubble (108 wide,
+    // centered on the foe): bubble left edge is x=506 in a 3-foe pack
+    // but x=446 with 4 foes, so derive the cap from the actual layout.
+    const alive = aliveEnemies(combat);
+    const bubbleLeft = alive.length > 0 ? Math.min(...alive.map((e) => e.x)) - 54 : 506;
+    const capW = Math.min(480, bubbleLeft - 8 - 18);
     let bannerSize = 17;
     ctx.font = `bold ${bannerSize}px Georgia, serif`;
     const bannerW = ctx.measureText(bannerLabel).width + 26;
-    if (bannerW > 480) bannerSize = Math.max(12, bannerSize * 454 / (bannerW - 26));
+    if (bannerW > capW) bannerSize = Math.max(11, bannerSize * (capW - 26) / (bannerW - 26));
     pill(ctx, 18, 72, bannerLabel,
       { size: bannerSize, color: combat.tier === 'boss' ? PALETTE.gold : PALETTE.ink, edge: PALETTE.ember });
     const logs = combat.log.slice(-3);

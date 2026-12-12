@@ -263,8 +263,8 @@ export function stageShot(name, run, startRun, enterNode) {
     {
       // Same anchor/size as the real chain popup (combat.js countChain):
       // clear of the log box, the wraith's -32, and its intent bubble.
-      x: 435, y: 150, text: '🔥 CHAIN x8!', color: '#ffb347',
-      life: 0.8, size: 30, decay: 0.7, pop: 0.7, rise: 24,
+      x: 448, y: 148, text: '🔥 CHAIN x8!', color: '#ffb347',
+      life: 0.8, size: 27, decay: 0.7, pop: 0.7, rise: 24,
     },
   ];
   combat.piles.hand = [
