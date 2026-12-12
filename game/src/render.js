@@ -163,6 +163,12 @@ export function createRenderer(canvas) {
     ? new ImageData(PIXEL_W, PIXEL_H) : null;
   const pixelfxLive = [];
   let pixelfxSeed = 1000;
+  // Full-screen impact flash (Overload/Vaporize): held through hit-stop
+  // because update() is skipped then, decaying fast once time resumes.
+  let screenFlash = null; // {life, maxLife, strength, rgb}
+  function flashScreen(strength, rgb) {
+    screenFlash = { life: 0.4, maxLife: 0.4, strength, rgb: rgb || '255,196,96' };
+  }
   const TORNADO_PALETTES = {
     burn: undefined, // the effect's own fire ramp
     wet: ['#122c3d', '#1d4257', '#2a6484', '#3d8ab0', '#7fc4e0', '#b8e4f4', '#d8f4ff', '#ffffff', '#ffffff'],
@@ -178,28 +184,31 @@ export function createRenderer(canvas) {
     let maxLife = 2;
     if (item.effect === 'explosion') {
       inst = createPixelfx(pixelfxExplosion, {
-        x: px, y: py, size: item.size || 0.5, seed: pixelfxSeed, light: 0.9,
+        x: px, y: py, size: item.size || 0.5, seed: pixelfxSeed,
+        light: item.light ?? 1.0,
       });
-      maxLife = 1.15; // the blast's best beats; smoke tail is cut
+      maxLife = 1.45; // the blast's best beats; smoke tail is cut
     } else if (item.effect === 'tornado') {
       inst = createPixelfx(pixelfxTornado, {
-        x: px, y: py, height: 56, seed: pixelfxSeed, light: 0.85,
+        x: px, y: py, height: item.height || 68, seed: pixelfxSeed, light: 0.95,
         palette: TORNADO_PALETTES[item.aura || 'burn'],
       });
-      maxLife = 1.5;
+      maxLife = 1.7;
     } else if (item.effect === 'chain') {
       inst = createPixelfx(pixelfxChain, {
-        x: px, y: py, seed: pixelfxSeed, light: 0.75,
+        x: px, y: py, seed: pixelfxSeed, light: 0.95,
       });
       maxLife = 1.9;
     }
-    if (inst) pixelfxLive.push({ inst, age: 0, maxLife });
+    // Negative age = delayed layer (secondary blasts ripple outward).
+    if (inst) pixelfxLive.push({ inst, age: -(item.delay || 0), maxLife });
   }
 
   function updatePixelfx(dt) {
     for (let i = pixelfxLive.length - 1; i >= 0; i -= 1) {
       const live = pixelfxLive[i];
       live.age += dt;
+      if (live.age < 0) continue;
       live.inst.update(dt);
       if (live.age > live.maxLife) live.inst.stop();
       if (live.inst.done()) pixelfxLive.splice(i, 1);
@@ -209,7 +218,9 @@ export function createRenderer(canvas) {
   function drawPixelfx() {
     if (pixelfxLive.length === 0 || !pixelfxImage) return;
     clearFrame(pixelfxFrame);
-    for (const live of pixelfxLive) live.inst.draw(pixelfxFrame);
+    for (const live of pixelfxLive) {
+      if (live.age >= 0) live.inst.draw(pixelfxFrame);
+    }
     composite(pixelfxFrame, pixelfxImage.data, null);
     pixelfxCtx.putImageData(pixelfxImage, 0, 0);
     pctx.drawImage(pixelfxCanvas, 0, 0);
@@ -908,9 +919,10 @@ export function createRenderer(canvas) {
   function drawFloats(combat) {
     for (const f of combat.floats) {
       const age = 1 - f.life;
-      const pop = 1 + 0.4 * Math.max(0, 1 - age * 5);
-      ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 1.6));
-      displayText(ctx, f.text, f.x, f.y - age * 46, ((f.size || 20) + 5) * pop, f.color);
+      const pop = 1 + (f.pop ?? 0.4) * Math.max(0, 1 - age * 5);
+      ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 2.2));
+      displayText(ctx, f.text, f.x, f.y - age * (f.rise ?? 46),
+        ((f.size || 20) + 5) * pop, f.color);
       ctx.globalAlpha = 1;
     }
   }
@@ -1343,6 +1355,11 @@ export function createRenderer(canvas) {
     const sy = shake ? Math.cos(t * 39) * shake : 0;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(pixelCanvas, sx, sy, W, H);
+    if (screenFlash && screenFlash.life > 0) {
+      const a = screenFlash.strength * (screenFlash.life / screenFlash.maxLife);
+      ctx.fillStyle = `rgba(${screenFlash.rgb},${a.toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
     // Crisp UI on top.
     switch (game.screen) {
       case SCREEN_TITLE: drawTitle(game, t); break;
@@ -1373,7 +1390,7 @@ export function createRenderer(canvas) {
         if (e.lunge > 0) e.lunge = Math.max(0, e.lunge - dt * 3.2);
       }
       if (combat.shake > 0) combat.shake = Math.max(0, combat.shake - dt * 26);
-      for (const f of combat.floats) f.life -= dt * 1.15;
+      for (const f of combat.floats) f.life -= dt * (f.decay ?? 1.15);
       combat.floats = combat.floats.filter((f) => f.life > 0);
     }
     for (let i = cardFlights.length - 1; i >= 0; i -= 1) {
@@ -1382,6 +1399,10 @@ export function createRenderer(canvas) {
     }
     fx.update(dt);
     updatePixelfx(dt);
+    if (screenFlash) {
+      screenFlash.life -= dt;
+      if (screenFlash.life <= 0) screenFlash = null;
+    }
   }
 
   /** Turn engine effect requests into particle spawns. */
@@ -1418,7 +1439,10 @@ export function createRenderer(canvas) {
           fx.dissolve(item.x, item.y, { colors: spriteColors(item.defId) });
           break;
         case 'steam':
-          fx.steam(item.x, item.y);
+          fx.steam(item.x, item.y, item.scale || 1);
+          break;
+        case 'flash':
+          flashScreen(item.strength || 0.4, item.rgb);
           break;
         case 'crystal':
           fx.crystal(item.x, item.y, { ramp: item.ramp });
@@ -1433,7 +1457,7 @@ export function createRenderer(canvas) {
   }
 
   return {
-    draw, update, drainFx, cardPlayed, zones, fx, spawnPixelfx,
+    draw, update, drainFx, cardPlayed, zones, fx, spawnPixelfx, flashScreen,
     get handRects() { return lastHandRects; },
   };
 }

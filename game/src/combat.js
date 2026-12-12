@@ -120,10 +120,13 @@ export function startTurn(run, combat) {
   if (combat.vuln > 0) combat.vuln -= 1;
 }
 
-function floatText(combat, x, y, text, color, size) {
+function floatText(combat, x, y, text, color, size, opts = {}) {
   combat.floats.push({
     x: x + (combat.floats.length % 3 - 1) * 14, y, text, color,
     life: 1, size: size || 20, born: 0,
+    // Presentation knobs: decay = life lost per second (lower = lingers),
+    // pop = extra scale at birth that settles, rise = px drifted upward.
+    decay: opts.decay ?? 1.15, pop: opts.pop ?? 0.4, rise: opts.rise ?? 46,
   });
 }
 
@@ -166,8 +169,16 @@ function anyAura(enemy) {
   return null;
 }
 
-function reactionPopup(combat, enemy, text, color) {
-  floatText(combat, enemy.x, enemy.y - 128, text, color, 30);
+function reactionPopup(combat, enemy, text, color, big = false) {
+  // Reaction names punch in and linger ~1s+ so the trigger reads clearly;
+  // Overload (big) is the loudest thing on screen.
+  if (big) {
+    floatText(combat, enemy.x, enemy.y - 148, text, color, 42,
+      { decay: 0.62, pop: 0.55, rise: 30 });
+  } else {
+    floatText(combat, enemy.x, enemy.y - 132, text, color, 34,
+      { decay: 0.85, pop: 0.5, rise: 38 });
+  }
 }
 
 function countReaction(run, combat) {
@@ -181,7 +192,8 @@ function stagger(run, combat, enemy) {
   if (intentLabel(enemy).kind !== 'big') return;
   if (enemy.telegraph) enemy.telegraph = null;
   else enemy.moveIndex += 1;
-  floatText(combat, enemy.x, enemy.y - 112, 'STAGGERED!', '#ffb347', 27);
+  floatText(combat, enemy.x, enemy.y - 104, 'STAGGERED!', '#ffd23c', 30,
+    { decay: 0.8, pop: 0.6, rise: 34 });
   combat.log.push(`${enemy.name} is staggered out of its charge!`);
 }
 
@@ -222,20 +234,37 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
   const pair = [AURA_OF_ELEMENT[element], foreign].sort().join('+');
   countReaction(run, combat);
   if (pair === 'burn+shock') {
-    // OVERLOAD: the pack goes up.
+    // OVERLOAD: the pack goes up. The loudest reaction by design — layered
+    // pixelfx blasts, house particles, a full-screen flash, long hit-stop.
     const dmg = 3 + 2 * n + (hasRelic(run, 'powder_keg') ? 4 : 0);
-    reactionPopup(combat, enemy, '💥 OVERLOAD!', '#ffb347');
+    reactionPopup(combat, enemy, '💥 OVERLOAD!', '#ffe14d', true);
     combat.log.push(`OVERLOAD! ${enemy.name} explodes for ${dmg} damage to all enemies.`);
-    combat.fxQueue.push({
-      kind: 'pixelfx', effect: 'explosion', x: enemy.x, y: enemy.y + 78,
-      size: 0.42 + Math.min(0.35, n * 0.05),
-    });
-    combat.events.push('detonate');
-    combat.hitStop = Math.max(combat.hitStop, 0.12);
-    combat.shake = Math.max(combat.shake, 12);
+    const blast = 0.95 + Math.min(0.45, n * 0.07);
+    combat.fxQueue.push(
+      { kind: 'flash', strength: 0.42, rgb: '255,196,96' },
+      {
+        kind: 'pixelfx', effect: 'explosion', x: enemy.x, y: enemy.y + 78,
+        size: blast, light: 1.15,
+      },
+      {
+        kind: 'pixelfx', effect: 'explosion', x: enemy.x - 88, y: enemy.y + 48,
+        size: blast * 0.55, light: 1.0, delay: 0.09,
+      },
+      {
+        kind: 'pixelfx', effect: 'explosion', x: enemy.x + 92, y: enemy.y + 56,
+        size: blast * 0.45, light: 1.0, delay: 0.16,
+      },
+      { kind: 'explosion', x: enemy.x, y: enemy.y, power: 1.55 },
+      { kind: 'burst', x: enemy.x, y: enemy.y, ramp: 'volt', count: 30, speed: 54 },
+    );
+    combat.events.push('overload');
+    combat.hitStop = Math.max(combat.hitStop, 0.22);
+    combat.shake = Math.max(combat.shake, 18);
     for (const e of aliveEnemies(combat)) {
-      e.kx = Math.min(30, 10 + n * 3);
-      dealDamageToEnemy(run, combat, e, dmg, { cause: 'overload', noStrength: true, ramp: 'ember' });
+      e.kx = Math.min(38, 14 + n * 4);
+      dealDamageToEnemy(run, combat, e, dmg, {
+        cause: 'overload', noStrength: true, ramp: 'ember', bigFloat: true,
+      });
       stagger(run, combat, e);
       if (combat.result) break;
     }
@@ -244,11 +273,17 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
     const dmg = Math.round((5 + 4 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1));
     reactionPopup(combat, enemy, '♨ VAPORIZE!', '#d8f4ff');
     combat.log.push(`VAPORIZE! ${enemy.name} takes ${dmg} steam damage.`);
-    combat.fxQueue.push({ kind: 'steam', x: enemy.x, y: enemy.y });
+    combat.fxQueue.push(
+      { kind: 'flash', strength: 0.18, rgb: '190,230,255' },
+      { kind: 'steam', x: enemy.x, y: enemy.y, scale: 1.5 },
+    );
     combat.events.push('vaporize');
-    combat.hitStop = Math.max(combat.hitStop, 0.1);
-    combat.shake = Math.max(combat.shake, 9);
-    dealDamageToEnemy(run, combat, enemy, dmg, { cause: 'vaporize', noStrength: true, ramp: 'tide' });
+    combat.hitStop = Math.max(combat.hitStop, 0.14);
+    combat.shake = Math.max(combat.shake, 12);
+    dealDamageToEnemy(run, combat, enemy, dmg, {
+      cause: 'vaporize', noStrength: true, ramp: 'tide',
+      bigFloat: true, floatColor: '#d8f4ff',
+    });
   } else if (pair === 'shock+wet') {
     // ELECTRO-CHARGED: the current chains through every Wet foe and
     // leaves the target charged with Shock.
@@ -257,10 +292,14 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
     combat.log.push(`ELECTRO-CHARGED! ${dmg} damage chains through the Wet foes.`);
     combat.fxQueue.push({ kind: 'pixelfx', effect: 'chain', x: HERO_X - 8, y: 468 });
     combat.events.push('zap');
-    combat.shake = Math.max(combat.shake, 7);
+    combat.hitStop = Math.max(combat.hitStop, 0.08);
+    combat.shake = Math.max(combat.shake, 9);
     const chained = aliveEnemies(combat).filter((e) => e === enemy || e.wet > 0);
     for (const e of chained) {
       if (e !== enemy) e.wet = Math.max(0, e.wet - 1);
+      combat.fxQueue.push({
+        kind: 'burst', x: e.x, y: e.y, ramp: 'volt', count: 22, speed: 40,
+      });
       dealDamageToEnemy(run, combat, e, dmg, { cause: 'electro', noStrength: true, ramp: 'volt' });
       if (combat.result) break;
     }
@@ -282,7 +321,8 @@ function swirl(run, combat, enemy) {
     kind: 'pixelfx', effect: 'tornado', x: enemy.x, y: enemy.y + 78, aura,
   });
   combat.events.push('swirl');
-  combat.shake = Math.max(combat.shake, 7);
+  combat.hitStop = Math.max(combat.hitStop, 0.06);
+  combat.shake = Math.max(combat.shake, 9);
   dealDamageToEnemy(run, combat, enemy, 4 + 2 * n,
     { cause: 'swirl', noStrength: true, ramp: 'gale' });
   combat.reactionDepth = (combat.reactionDepth || 0) + 1;
@@ -303,8 +343,12 @@ function crystallize(run, combat, enemy) {
   countReaction(run, combat);
   reactionPopup(combat, enemy, '💎 CRYSTALLIZE!', '#d8cbb2');
   combat.log.push(`CRYSTALLIZE! ${aura} shards grant ${block} Block.`);
-  combat.fxQueue.push({ kind: 'crystal', x: enemy.x, y: enemy.y, ramp: AURA_RAMP[aura] });
+  combat.fxQueue.push(
+    { kind: 'crystal', x: enemy.x, y: enemy.y, ramp: AURA_RAMP[aura] },
+    { kind: 'shield', x: HERO_X, y: HERO_Y, ramp: AURA_RAMP[aura] },
+  );
   combat.events.push('crystal');
+  combat.shake = Math.max(combat.shake, 4);
   addBlock(run, combat, block);
   floatText(combat, HERO_X, HERO_Y - 96, `+${block} Block`, '#7fa8c9', 20);
 }
@@ -345,9 +389,15 @@ function dealDamageToEnemy(run, combat, enemy, base, opts = {}) {
   }
   enemy.hp -= remaining;
   enemy.flash = 1;
-  enemy.kx = Math.min(26, 6 + amount * 0.7);
-  floatText(combat, enemy.x, enemy.y - 78, `-${amount}`, amount >= 14 ? '#ff9a3c' : '#ffb347',
-    amount >= 14 ? 30 : amount >= 8 ? 24 : 20);
+  enemy.kx = Math.max(enemy.kx || 0, Math.min(26, 6 + amount * 0.7));
+  if (opts.bigFloat) {
+    // Reaction damage reads hot and large on every foe it touches.
+    floatText(combat, enemy.x, enemy.y - 72, `-${amount}`,
+      opts.floatColor || '#ffd23c', 36, { decay: 0.75, pop: 0.7, rise: 40 });
+  } else {
+    floatText(combat, enemy.x, enemy.y - 78, `-${amount}`, amount >= 14 ? '#ff9a3c' : '#ffb347',
+      amount >= 14 ? 30 : amount >= 8 ? 24 : 20);
+  }
   combat.shake = Math.max(combat.shake, Math.min(11, 3 + amount * 0.35));
   combat.events.push('hit');
   if (!opts.noFx) {

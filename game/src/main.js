@@ -515,12 +515,24 @@ function runShot(name) {
     renderer.drainFx(run.combat);
     const brute = run.combat.enemies[1] || run.combat.enemies[0];
     if (brute) {
-      // The Overload moment: vendored pixelfx explosion over the brute,
-      // layered with the house particle blast.
-      renderer.spawnPixelfx({ effect: 'explosion', x: brute.x, y: brute.y + 78, size: 0.62 });
-      renderer.fx.explosion(brute.x, brute.y, { power: 0.85 });
+      // The Overload moment, at in-game scale: layered vendored pixelfx
+      // blasts over the brute, house particles, and the impact flash.
+      renderer.flashScreen(0.42, '255,196,96');
+      renderer.spawnPixelfx({
+        effect: 'explosion', x: brute.x, y: brute.y + 78, size: 1.18, light: 1.15,
+      });
+      renderer.spawnPixelfx({
+        effect: 'explosion', x: brute.x - 88, y: brute.y + 48,
+        size: 0.65, light: 1.0, delay: 0.09,
+      });
+      renderer.spawnPixelfx({
+        effect: 'explosion', x: brute.x + 92, y: brute.y + 56,
+        size: 0.53, light: 1.0, delay: 0.16,
+      });
+      renderer.fx.explosion(brute.x, brute.y, { power: 1.55 });
+      renderer.fx.burst(brute.x, brute.y, { ramp: 'volt', count: 30, speed: 54 });
     }
-    for (let i = 0; i < 16; i += 1) renderer.update(1 / 60, game);
+    for (let i = 0; i < 11; i += 1) renderer.update(1 / 60, game);
   } else {
     for (let i = 0; i < 90; i += 1) renderer.update(1 / 60, game);
   }

@@ -218,10 +218,22 @@ export function stageShot(name, run, startRun, enterNode) {
     'Rust Brute is staggered out of its charge!',
   ];
   combat.floats = [
-    { x: brute.x, y: 110, text: '💥 OVERLOAD!', color: '#ffb347', life: 0.95, size: 30 },
-    { x: brute.x, y: 142, text: 'STAGGERED!', color: '#ffb347', life: 0.9, size: 27 },
-    { x: imp.x - 54, y: 156, text: '-11', color: '#ffb347', life: 0.92, size: 24 },
-    { x: wraith.x + 30, y: 164, text: '-11', color: '#ffb347', life: 0.85, size: 24 },
+    {
+      x: brute.x, y: 92, text: '💥 OVERLOAD!', color: '#ffe14d',
+      life: 0.95, size: 42, decay: 0.62, pop: 0.55, rise: 30,
+    },
+    {
+      x: brute.x, y: 140, text: 'STAGGERED!', color: '#ffd23c',
+      life: 0.9, size: 30, decay: 0.8, pop: 0.6, rise: 34,
+    },
+    {
+      x: imp.x - 54, y: 162, text: '-11', color: '#ffd23c',
+      life: 0.92, size: 36, decay: 0.75, pop: 0.7, rise: 40,
+    },
+    {
+      x: wraith.x + 30, y: 168, text: '-11', color: '#ffd23c',
+      life: 0.85, size: 36, decay: 0.75, pop: 0.7, rise: 40,
+    },
   ];
   combat.piles.hand = [
     makeCard('tide_splash'), makeCard('spark_strike'), makeCard('cinder_gale'),

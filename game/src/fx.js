@@ -97,7 +97,7 @@ export function createFx(seed = 1234567) {
   function explosion(lx, ly, opts = {}) {
     const x = px(lx); const y = px(ly);
     const power = opts.power ?? 1;
-    flash = { x, y, r: 17 * power, life: 0.16, maxLife: 0.16, ramp: RAMPS[opts.ramp ?? 'ember'] };
+    flash = { x, y, r: 19 * power, life: 0.2, maxLife: 0.2, ramp: RAMPS[opts.ramp ?? 'ember'] };
     rings.push({ x, y, r: 3, vr: 95 * power, life: 0.42, maxLife: 0.42, ramp: RAMPS[opts.ramp ?? 'ember'], width: 2 });
     rings.push({ x, y, r: 1, vr: 58 * power, life: 0.55, maxLife: 0.55, ramp: RAMPS.gold, width: 1 });
     burst(lx, ly, { count: Math.round(46 * power), speed: 44 * power, life: 0.8, ramp: opts.ramp ?? 'ember', lift: 12 });
@@ -205,34 +205,34 @@ export function createFx(seed = 1234567) {
   }
 
   /** A Vaporize steam burst: white vapour billowing up and out. */
-  function steam(lx, ly) {
+  function steam(lx, ly, scale = 1) {
     const x = px(lx); const y = px(ly);
-    for (let i = 0; i < 42; i += 1) {
+    for (let i = 0; i < Math.round(42 * scale); i += 1) {
       const a = rand() * Math.PI * 2;
-      const v = 8 + rand() * 20;
+      const v = (8 + rand() * 20) * scale;
       spawnParticle(
-        x + (rand() - 0.5) * 16, y + (rand() - 0.5) * 18,
-        Math.cos(a) * v, Math.sin(a) * v - 16,
+        x + (rand() - 0.5) * 16 * scale, y + (rand() - 0.5) * 18 * scale,
+        Math.cos(a) * v, Math.sin(a) * v - 16 * scale,
         0.7 + rand() * 0.8, rand() < 0.4 ? 3 : 2, 'steam',
         { grav: -26, drag: 1.8, glow: rand() < 0.3, sway: 8 },
       );
     }
-    burst(lx, ly, { count: 16, speed: 26, life: 0.5, ramp: 'tide' });
-    rings.push({ x, y, r: 3, vr: 62, life: 0.4, maxLife: 0.4, ramp: RAMPS.steam, width: 2 });
+    burst(lx, ly, { count: Math.round(16 * scale), speed: 26 * scale, life: 0.5, ramp: 'tide' });
+    rings.push({ x, y, r: 3, vr: 62 * scale, life: 0.45, maxLife: 0.45, ramp: RAMPS.steam, width: 2 });
   }
 
   /** Crystallize: aura-coloured shards fly from foe to keeper. */
   function crystal(lx, ly, opts = {}) {
     const x = px(lx); const y = px(ly);
-    for (let i = 0; i < 22; i += 1) {
+    for (let i = 0; i < 36; i += 1) {
       spawnParticle(
-        x + (rand() - 0.5) * 22, y + (rand() - 0.5) * 26,
+        x + (rand() - 0.5) * 26, y + (rand() - 0.5) * 30,
         -26 - rand() * 26, -14 - rand() * 18,
-        0.55 + rand() * 0.4, rand() < 0.35 ? 2 : 1, opts.ramp ?? 'stone',
+        0.55 + rand() * 0.4, rand() < 0.45 ? 2 : 1, opts.ramp ?? 'stone',
         { grav: 30, drag: 0.7, glow: true },
       );
     }
-    rings.push({ x, y, r: 2, vr: 40, life: 0.45, maxLife: 0.45, ramp: RAMPS[opts.ramp ?? 'stone'], width: 1 });
+    rings.push({ x, y, r: 2, vr: 56, life: 0.5, maxLife: 0.5, ramp: RAMPS[opts.ramp ?? 'stone'], width: 2 });
   }
 
   /** Drips and mist around a Wet foe; call every frame. */
