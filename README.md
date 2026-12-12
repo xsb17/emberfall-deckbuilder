@@ -15,10 +15,19 @@ subset of [pixelfx](https://github.com/patch-gg/pixelfx) (MIT — see
 ## The game
 
 You are the last ember-keeper crossing the ash wastes to dethrone the Ashen
-King. A run crosses **two floors** (12 rooms): the Ashen Approach, gated by an
+King. A run crosses **two floors** (16 rooms): the Ashen Approach, gated by an
 elite, then the King's Pyre, ending at the King himself. Before the road
 begins, the ember offers a **boon** — pick one of three gifts, so no two runs
 start alike.
+
+**Ember Sigils （烬印）** are the run's progression: felling an elite, clearing
+a **trial room** (one familiar foe doubled and affixed — Shielded or Enraged),
+or clearing a floor offers a pick of three sigils, and every sigil raises the
+keeper's level. Blast Sigil crits splash the pack, Resonance spreads every
+reaction further, Harvest refunds energy on kills, Aegis turns leftover Block
+into a strike, Starforge doubles your best card's damage gold-rimmed, and
+Kindled stacks Strength and health. Chain reactions in one turn to build a
+🔥 CHAIN counter; overkill damage is called out as 溢出 OVERKILL.
 
 Five elemental families, and the reactions between them, carry a run.
 Enemies carry **auras** — 🔥 Burn, 💧 Wet, ⚡ Shock — and applying a second
@@ -43,7 +52,7 @@ element triggers a Genshin-style **elemental reaction**:
 The starter deck already holds one Tide and one Volt card, so a reaction can
 fire in battle 1; rewards always offer three different families.
 
-![An elite felled: three archetype-defining cards on offer](screenshots/2-reward.jpg)
+![An elite felled: choose an Ember Sigil and level up](screenshots/2-reward.jpg)
 
 ## Content
 
@@ -61,8 +70,9 @@ fire in battle 1; rewards always offer three different families.
   (shielded and thorny), Pyre Witch (summons imps and rallies allies); and
   the Ashen King, who enrages below half health. Every enemy telegraphs its
   intent, including charging heavy attacks you can stagger with a detonation.
-- **6 events**, rest sites (heal or upgrade), treasure, and a branching map
-  per floor. A run takes about 6–9 minutes.
+- **6 Ember Sigils**, trial rooms with affixed elite variants (Shielded /
+  Enraged), 6 events, rest sites (heal or upgrade), treasure, and a branching
+  8-room map per floor. A run takes about 8–12 minutes.
 - Pixel-art scenes with layered effects: pixelfx Overload explosions, fire
   tornadoes and chain lightning composited into the pixel frame; an
   original particle engine for hit-stop, screen shake, hit-flash, knockback,
@@ -78,7 +88,7 @@ fire in battle 1; rewards always offer three different families.
 - On reward/boon screens, 1–3 picks, **S** skips a card reward.
 - `?seed=N` replays a specific run. `?selftest=1` auto-plays 40 full runs
   and reports PASS/FAIL (the autopilot wins roughly two runs in five;
-  it also unit-checks all five reactions).
+  it also unit-checks all five reactions and the sigil system).
 
 ## Run it
 

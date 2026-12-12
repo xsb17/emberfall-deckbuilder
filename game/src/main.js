@@ -10,9 +10,10 @@ import { starterDeck, rollRewardCards, rollBoonCard, makeCard, cardStats } from 
 import { startCombat, playCard, endTurn, combatOver, aliveEnemies } from './combat.js';
 import { generateMap, availableNodes, findNode, isGateNode } from './map.js';
 import { rollRelic } from './relics.js';
+import { rollSigils, applySigil } from './sigils.js';
 import {
   createRenderer, SCREEN_TITLE, SCREEN_BOON, SCREEN_MAP, SCREEN_COMBAT,
-  SCREEN_REWARD, SCREEN_REST, SCREEN_EVENT, SCREEN_VICTORY, SCREEN_DEFEAT,
+  SCREEN_REWARD, SCREEN_SIGIL, SCREEN_REST, SCREEN_EVENT, SCREEN_VICTORY, SCREEN_DEFEAT,
 } from './render.js';
 import { createInput, zoneAt } from './input.js';
 import { playSound, toggleMute } from './audio.js';
@@ -146,6 +147,9 @@ function createRun(seedValue) {
     maxHp: PLAYER_MAX_HP,
     deck: starterDeck(),
     relics: [],
+    sigils: [],
+    strengthBonus: 0,
+    sigil: null,
     map: null,
     act: 1,
     screen: SCREEN_TITLE,
@@ -166,13 +170,17 @@ function createRun(seedValue) {
         return;
       }
       this.stats.roomsCleared += 1;
-      const relic = (tier === 'elite') ? rollRelic(this.rng, this.relics) : null;
+      const eliteLike = tier === 'elite' || tier === 'trial';
+      const relic = eliteLike ? rollRelic(this.rng, this.relics) : null;
       if (relic) this.relics.push(relic.id);
       this.reward = {
         cards: rollRewardCards(this.rng),
         relic: relic ? relic.id : null,
-        elite: tier === 'elite',
+        elite: eliteLike,
+        trial: tier === 'trial',
         gate: !!(node && isGateNode(this.map, node)),
+        // Elites, trial guards and the floor gate each grant a sigil pick.
+        sigil: eliteLike ? rollSigils(this.rng, this) : null,
       };
       this.combat = null;
       this.screen = SCREEN_REWARD;
@@ -184,12 +192,32 @@ function createRun(seedValue) {
     onRewardPick(index) {
       if (index >= 0 && this.reward.cards[index]) this.deck.push(this.reward.cards[index]);
       const gate = this.reward.gate;
+      const sigilOffer = this.reward.sigil;
+      const relic = this.reward.relic;
       this.reward = null;
+      if (sigilOffer) {
+        // The sigil choice comes before the road (and before descending).
+        this.sigil = { options: sigilOffer, gate, relic };
+        this.screen = SCREEN_SIGIL;
+        return;
+      }
+      this.finishReward(gate);
+    },
+    onSigilPick(index) {
+      const offer = this.sigil;
+      if (!offer) return;
+      const id = offer.options[index];
+      if (id) announce(applySigil(this, id));
+      const gate = offer.gate;
+      this.sigil = null;
+      this.finishReward(gate);
+    },
+    finishReward(gate) {
       if (gate && this.act === 1) {
         // Down to floor 2: fresh map, a breather heal, hotter waste.
         this.act = 2;
         this.map = generateMap(this.rng, 2);
-        const heal = Math.floor(this.maxHp * 0.25);
+        const heal = Math.floor(this.maxHp * 0.3);
         this.hp = Math.min(this.maxHp, this.hp + heal);
         announce(`The gate falls. You descend to floor 2 and recover ${heal} HP.`);
       }
@@ -268,9 +296,10 @@ function enterNode(run, node, opts = {}) {
   node.visited = true;
   playSound('click');
   const depth = run.stats.roomsCleared;
-  if (node.type === 'battle' || node.type === 'elite' || node.type === 'boss') {
+  if (node.type === 'battle' || node.type === 'elite' || node.type === 'trial' || node.type === 'boss') {
     const tier = node.type === 'boss' ? 'boss'
-      : node.type === 'elite' ? 'elite'
+      : node.type === 'trial' ? 'trial'
+        : node.type === 'elite' ? 'elite'
         : run.act === 2 ? 'hard'
           : depth >= 2 ? 'normal' : 'easy';
     run.combat = startCombat(run, tier, depth);
@@ -300,7 +329,7 @@ function enterNode(run, node, opts = {}) {
     run.event = { title: ev.title, story: ev.story, options: ev.options, outcome: null };
     run.screen = SCREEN_EVENT;
   }
-  if (node.type !== 'battle' && node.type !== 'elite' && node.type !== 'boss') node.cleared = true;
+  if (!['battle', 'elite', 'trial', 'boss'].includes(node.type)) node.cleared = true;
 }
 
 // ---- the game object the renderer reads --------------------------------------
@@ -412,6 +441,11 @@ function handleZone(zone) {
       return;
     }
   }
+  if (action === 'sigil-pick' && run.screen === SCREEN_SIGIL) {
+    playSound('reward');
+    run.onSigilPick(zone.data);
+    return;
+  }
   if (run.screen === SCREEN_REWARD && run.reward) {
     if (action === 'reward-card') {
       playSound('reward');
@@ -494,6 +528,9 @@ function handleKey(key) {
     if (n >= 1 && n <= 9) {
       playFromHand(n - 1, 0);
     }
+  } else if (run.screen === SCREEN_SIGIL && run.sigil) {
+    const n = Number.parseInt(key, 10);
+    if (n >= 1 && n <= 3) run.onSigilPick(n - 1);
   } else if (run.screen === SCREEN_REWARD && run.reward) {
     const n = Number.parseInt(key, 10);
     if (n >= 1 && n <= 3) run.onRewardPick(n - 1);
@@ -585,20 +622,27 @@ function runGame() {
   void input;
   let last = performance.now();
   function frame(now) {
+    // Anti-freeze: schedule the next frame FIRST, and never let one
+    // throwing effect or draw kill the loop (a pixelfx palette throw
+    // once froze the game mid-targeting).
+    requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     const t = now / 1000;
-    // Hit-stop: freeze effects and animation for a beat on big impacts,
-    // while still painting every frame.
-    const combat = run.combat;
-    if (combat && combat.hitStop > 0) {
-      combat.hitStop -= dt;
-    } else {
-      renderer.update(dt, game);
+    try {
+      // Hit-stop: freeze effects and animation for a beat on big impacts,
+      // while still painting every frame.
+      const combat = run.combat;
+      if (combat && combat.hitStop > 0) {
+        combat.hitStop -= dt;
+      } else {
+        renderer.update(dt, game);
+      }
+      renderer.drainFx(run.combat);
+      renderer.draw(game, t);
+    } catch {
+      // A broken frame is dropped; the next one paints clean.
     }
-    renderer.drainFx(run.combat);
-    renderer.draw(game, t);
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 }

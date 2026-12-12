@@ -8,10 +8,11 @@
 // Logical field stays 1280x720; zones are registered in logical coords.
 import {
   W, H, PALETTE, FAMILY, AURAS, CARD_W, CARD_H, HAND_Y, HAND_SPACING, ENEMY_R,
-  HERO_X, HERO_FEET_Y, HERO_Y,
+  HERO_X, HERO_FEET_Y, HERO_Y, REST_HEAL_FRACTION,
 } from './config.js';
 import { cardStats, CARD_LIST, PAYOFF_IDS } from './cards.js';
 import { relicDef, RELIC_LIST } from './relics.js';
+import { sigilDef, keeperLevel } from './sigils.js';
 import { intentLabel, aliveEnemies, detonatePreview, reactionPreview, POWERS } from './combat.js';
 import { NODE_LABELS, NODE_GLYPHS, availableNodes, TOTAL_ROOMS } from './map.js';
 import { ENEMY_LIST } from './enemies.js';
@@ -30,6 +31,7 @@ export const SCREEN_BOON = 'boon';
 export const SCREEN_MAP = 'map';
 export const SCREEN_COMBAT = 'combat';
 export const SCREEN_REWARD = 'reward';
+export const SCREEN_SIGIL = 'sigil';
 export const SCREEN_REST = 'rest';
 export const SCREEN_EVENT = 'event';
 export const SCREEN_VICTORY = 'victory';
@@ -189,6 +191,11 @@ export function createRenderer(canvas) {
 
   /** Spawn a vendored pixelfx effect at logical coords (x, feetY). */
   function spawnPixelfx(item) {
+    // Anti-freeze: a broken effect spawn is dropped, never thrown.
+    try { spawnPixelfxInner(item); } catch { /* dropped effect */ }
+  }
+
+  function spawnPixelfxInner(item) {
     pixelfxSeed += 17;
     const px = item.x / 4;
     const py = item.y / 4;
@@ -204,7 +211,8 @@ export function createRenderer(canvas) {
       // Burn uses the effect's own fire ramp: omit `palette` entirely.
       // Passing palette: undefined would overwrite the vendored default
       // in its options merge and throw inside draw, freezing the frame loop.
-      const palette = TORNADO_PALETTES[item.aura || 'burn'];
+      const palette = TORNADO_PALETTES[item.aura || 'burn']
+        || TORNADO_PALETTES.wet; // palette fallback for unknown auras
       inst = createPixelfx(pixelfxTornado, {
         x: px, y: py, height: item.height || 68, seed: pixelfxSeed, light: 0.95,
         ...(palette ? { palette } : {}),
@@ -223,19 +231,29 @@ export function createRenderer(canvas) {
   function updatePixelfx(dt) {
     for (let i = pixelfxLive.length - 1; i >= 0; i -= 1) {
       const live = pixelfxLive[i];
-      live.age += dt;
-      if (live.age < 0) continue;
-      live.inst.update(dt);
-      if (live.age > live.maxLife) live.inst.stop();
-      if (live.inst.done()) pixelfxLive.splice(i, 1);
+      try {
+        live.age += dt;
+        if (live.age < 0) continue;
+        live.inst.update(dt);
+        if (live.age > live.maxLife) live.inst.stop();
+        if (live.inst.done()) pixelfxLive.splice(i, 1);
+      } catch {
+        pixelfxLive.splice(i, 1); // drop the broken effect, keep the loop
+      }
     }
   }
 
   function drawPixelfx() {
     if (pixelfxLive.length === 0 || !pixelfxImage) return;
     clearFrame(pixelfxFrame);
-    for (const live of pixelfxLive) {
-      if (live.age >= 0) live.inst.draw(pixelfxFrame);
+    for (let i = pixelfxLive.length - 1; i >= 0; i -= 1) {
+      const live = pixelfxLive[i];
+      if (live.age < 0) continue;
+      try {
+        live.inst.draw(pixelfxFrame);
+      } catch {
+        pixelfxLive.splice(i, 1); // drop the broken effect, keep the loop
+      }
     }
     composite(pixelfxFrame, pixelfxImage.data, null);
     pixelfxCtx.putImageData(pixelfxImage, 0, 0);
@@ -475,7 +493,18 @@ export function createRenderer(canvas) {
       pctx.restore();
     }
     const frames = e.defId === 'ember_bat' ? 2 : e.defId === 'ash_wraith' ? 2 : 1;
-    drawSprite(e.defId, cx, cy, h, t, { flash: e.flash || 0, frames, fps: e.defId === 'ember_bat' ? 7 : 2.4 });
+    // Affixed variants loom larger, ringed in their affix colour.
+    const scaleH = e.variant ? h * 1.22 : h;
+    if (e.variant) {
+      pctx.save();
+      pctx.strokeStyle = e.variant === 'shielded' ? 'rgba(127,196,224,0.9)' : 'rgba(229,72,77,0.9)';
+      pctx.lineWidth = 1.6;
+      pctx.beginPath();
+      pctx.ellipse(cx, cy + scaleH / 2 + 2, scaleH * 0.52, 4, 0, 0, Math.PI * 2);
+      pctx.stroke();
+      pctx.restore();
+    }
+    drawSprite(e.defId, cx, cy, scaleH, t, { flash: e.flash || 0, frames, fps: e.defId === 'ember_bat' ? 7 : 2.4 });
     // King scepter orb glow / witch orb.
     if (e.defId === 'ashen_king' || e.defId === 'pyre_witch') {
       const size = spriteSize(e.defId);
@@ -524,8 +553,13 @@ export function createRenderer(canvas) {
     text(ctx, '❤', 24, 31, 22, PALETTE.hp);
     bar(ctx, 50, 18, 225, 24, run.hp / run.maxHp, PALETTE.hp, PALETTE.hpBg);
     displayText(ctx, `${run.hp} / ${run.maxHp}`, 162, 31, 16, PALETTE.ink);
+    const sigilGlyphs = (run.sigils || []).slice(0, 4)
+      .map((id) => sigilDef(id).glyph).join('');
+    const lvW = pill(ctx, 288, 13,
+      `✦ Lv.${keeperLevel(run)}${sigilGlyphs ? ` ${sigilGlyphs}` : ''}`,
+      { size: 14.5, color: PALETTE.gold, edge: PALETTE.gold });
     text(ctx, `Floor ${run.act}  •  Rooms ${run.stats.roomsCleared}/${TOTAL_ROOMS}`,
-      300, 31, 15.5, PALETTE.inkDim, 'left', 'bold');
+      288 + lvW + 14, 31, 15.5, PALETTE.inkDim, 'left', 'bold');
     text(ctx, `RELICS ${run.relics.length}/${RELIC_LIST.length}`, 648, 31, 13, PALETTE.gold, 'right', 'bold');
     let rx = 660;
     for (const id of run.relics) {
@@ -690,8 +724,9 @@ export function createRenderer(canvas) {
     rr(ctx, x, cy, w, h, 12 * s);
     ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = selected ? PALETTE.energy : (hovered ? fam.bright : fam.color);
-    ctx.lineWidth = selected || hovered ? 3.5 : 2.5;
+    ctx.strokeStyle = selected ? PALETTE.energy
+      : inst.star ? PALETTE.gold : (hovered ? fam.bright : fam.color);
+    ctx.lineWidth = selected || hovered || inst.star ? 3.5 : 2.5;
     rr(ctx, x, cy, w, h, 12 * s);
     ctx.stroke();
     ctx.strokeStyle = inst.upgraded ? 'rgba(232,200,90,0.75)' : 'rgba(242,231,213,0.16)';
@@ -947,9 +982,11 @@ export function createRenderer(canvas) {
     }
     drawTopBar(game);
     const banner = combat.tier === 'boss' ? '👑 BOSS — The Ashen King'
-      : combat.tier === 'elite' ? '💀 ELITE BATTLE' : '⚔ BATTLE';
+      : combat.tier === 'trial' ? '⚜ TRIAL — sigil at stake'
+        : combat.tier === 'elite' ? '💀 ELITE BATTLE' : '⚔ BATTLE';
     const reactionCount = game.run.stats.reactions || 0;
     pill(ctx, 18, 72, `${banner}   •   Turn ${combat.turn}`
+      + ((combat.chain || 0) >= 2 ? `   •   🔥 CHAIN x${combat.chain}` : '')
       + (reactionCount > 0 ? `   •   ⚡ Reactions ×${reactionCount}` : ''),
       { size: 17, color: combat.tier === 'boss' ? PALETTE.gold : PALETTE.ink, edge: PALETTE.ember });
     const logs = combat.log.slice(-3);
@@ -1120,7 +1157,7 @@ export function createRenderer(canvas) {
     displayText(ctx, `${floorName} — choose your next room`, 640, 94, 27, PALETTE.ink);
     text(ctx, run.act === 1
       ? 'Click a glowing room to travel. The elite at the road\'s end guards the way down.'
-      : 'Click a glowing room to travel. Elites and treasure grant relics; the road ends at the Ashen King.',
+      : 'Click a glowing room to travel. Elites and trials grant Ember Sigils; the road ends at the Ashen King.',
     640, 124, 15, PALETTE.inkDim, 'center');
     const map = run.map;
     const avail = availableNodes(map).map((n) => n.id);
@@ -1221,7 +1258,7 @@ export function createRenderer(canvas) {
         const isAvail = avail.includes(node.id);
         const isCurrent = map.currentId === node.id;
         const isDone = node.cleared;
-        const r = node.type === 'boss' ? 56 : node.type === 'elite' ? 46 : 42;
+        const r = node.type === 'boss' ? 52 : node.type === 'elite' || node.type === 'trial' ? 44 : 40;
         if (isAvail) {
           const pulse = 1 + Math.sin(t * 4.5) * 0.1;
           ctx.strokeStyle = 'rgba(255,179,71,0.75)';
@@ -1306,8 +1343,9 @@ export function createRenderer(canvas) {
         }
         const gate = run.act === 1 && node.col === map.columns.length - 1;
         const label = NODE_LABELS[node.type]
-          + (node.type === 'boss' ? ' — Ashen King' : gate ? ' — the way down'
-            : node.type === 'treasure' ? ' — relic' : node.type === 'elite' ? ' — relic' : '');
+          + (node.type === 'boss' ? ' — Ashen King' : gate ? ' — way down'
+            : node.type === 'treasure' ? ' — relic' : node.type === 'elite' ? ' — relic+sigil'
+              : node.type === 'trial' ? ' — sigil' : '');
         ctx.font = 'bold 13.5px Georgia, serif';
         const lw = ctx.measureText(label).width + 22;
         pill(ctx, node.x - lw / 2, node.y + r + 8, label,
@@ -1317,9 +1355,10 @@ export function createRenderer(canvas) {
       }
     }
     const relicNames = run.relics.map((id) => relicDef(id).name).join(', ') || 'none yet';
-    const summary = `Deck ${run.deck.length} cards  •  Relics: ${relicNames}  •  HP ${run.hp}/${run.maxHp}`;
+    const sigilNames = (run.sigils || []).map((id) => `${sigilDef(id).glyph} ${sigilDef(id).name}`).join(', ') || 'none yet';
+    const summary = `✦ Lv.${keeperLevel(run)}  •  Sigils: ${sigilNames}  •  Deck ${run.deck.length}  •  Relics: ${relicNames}  •  HP ${run.hp}/${run.maxHp}`;
     fitPill(ctx, 640, 612, summary, { size: 15, color: PALETTE.gold, edge: PALETTE.gold, maxW: 1180 });
-    const legend = '⚔ Battle    💀 Elite (relic)    🔥 Rest (heal / upgrade)    💎 Treasure (relic)    ? Event    👑 Boss';
+    const legend = '⚔ Battle    💀 Elite (relic+sigil)    ⚜ Trial (sigil)    🔥 Rest    💎 Treasure    ? Event    👑 Boss';
     fitPill(ctx, 640, 654, legend, { size: 15, color: PALETTE.inkDim, maxW: 1180 });
   }
 
@@ -1344,7 +1383,7 @@ export function createRenderer(canvas) {
     displayText(ctx, cheat, 640, 324, 16, PALETTE.ink);
     const features = [
       `🂡 ${CARD_LIST.length} CARDS`, `⚔ ${ENEMY_LIST.length} FOE KINDS`,
-      `🏆 ${RELIC_LIST.length} RELICS`, '🗺 2 FLOORS', '✦ 5 ELEMENTS',
+      `🏆 ${RELIC_LIST.length} RELICS`, `🗺 2 FLOORS • ${TOTAL_ROOMS} ROOMS`, '✦ EMBER SIGILS',
     ];
     ctx.font = 'bold 15px Georgia, serif';
     const widths = features.map((f) => ctx.measureText(f).width + 28);
@@ -1416,7 +1455,8 @@ export function createRenderer(canvas) {
     const run = game.run;
     drawTopBar(game);
     displayText(ctx, game.reward.treasure ? '💎 TREASURE — choose a card'
-      : game.reward.elite ? '💀 ELITE FELLED — choose a card' : '🏆 BATTLE WON — choose a card',
+      : game.reward.trial ? '⚜ TRIAL CLEARED — choose a card'
+        : game.reward.elite ? '💀 ELITE FELLED — choose a card' : '🏆 BATTLE WON — choose a card',
     640, 104, 32, PALETTE.good);
     text(ctx, `Add one card to your deck of ${run.deck.length}, or skip. Elites and treasure also grant a relic.`,
       640, 140, 16, PALETTE.inkDim, 'center');
@@ -1462,11 +1502,60 @@ export function createRenderer(canvas) {
     });
   }
 
+  function drawSigil(game) {
+    const run = game.run;
+    drawTopBar(game);
+    displayText(ctx, '✦ EMBER SIGIL — the keeper grows ✦', 640, 104, 34, PALETTE.gold);
+    text(ctx, `Felling the elite kindles a sigil. Choose one — you rise to Lv.${keeperLevel(run) + 1}.`,
+      640, 142, 16, PALETTE.inkDim, 'center');
+    const options = run.sigil ? run.sigil.options : [];
+    const panelW = 300;
+    const gap = 36;
+    const totalW = options.length * panelW + (options.length - 1) * gap;
+    const startX = 640 - totalW / 2;
+    options.forEach((id, i) => {
+      const sigil = sigilDef(id);
+      const fam = FAMILY[sigil.family];
+      const x = startX + i * (panelW + gap);
+      const hovered = game.hoverZone && game.hoverZone.action === 'sigil-pick' && game.hoverZone.data === i;
+      ctx.save();
+      if (hovered) {
+        ctx.shadowColor = 'rgba(232,200,90,0.75)';
+        ctx.shadowBlur = 26;
+      }
+      const grad = ctx.createLinearGradient(x, 190, x, 560);
+      grad.addColorStop(0, fam.deep);
+      grad.addColorStop(0.45, 'rgba(36,24,16,0.96)');
+      grad.addColorStop(1, 'rgba(20,13,9,0.96)');
+      ctx.fillStyle = grad;
+      rr(ctx, x, 190, panelW, 370, 16);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = hovered ? PALETTE.gold : fam.color;
+      ctx.lineWidth = hovered ? 3.5 : 2.5;
+      rr(ctx, x, 190, panelW, 370, 16);
+      ctx.stroke();
+      text(ctx, 'EMBER SIGIL 烬印', x + panelW / 2, 226, 14, PALETTE.gold, 'center', 'bold');
+      text(ctx, sigil.glyph, x + panelW / 2, 302, 88, PALETTE.ink, 'center');
+      displayText(ctx, sigil.name, x + panelW / 2, 390, 26, PALETTE.ink);
+      wrapText(ctx, sigil.text, x + 34, 440, panelW - 68, 16, PALETTE.inkDim, 23);
+      text(ctx, `[${i + 1}]`, x + panelW / 2, 586, 14, PALETTE.inkFaint, 'center');
+      zones.push({ x, y: 190, w: panelW, h: 370, action: 'sigil-pick', data: i });
+    });
+    if (run.sigil && run.sigil.relic) {
+      const relic = relicDef(run.sigil.relic);
+      const label = `🏆 Relic gained: ${relic.glyph} ${relic.name} — ${relic.text}`;
+      ctx.font = 'bold 16px Georgia, serif';
+      const rw = ctx.measureText(label).width + 40;
+      pill(ctx, 640 - rw / 2, 622, label, { size: 16, color: PALETTE.gold, edge: PALETTE.gold });
+    }
+  }
+
   function drawRest(game) {
     const run = game.run;
     drawTopBar(game);
     displayText(ctx, '🔥 CAMPFIRE — rest a while', 640, 104, 32, PALETTE.emberBright);
-    const heal = Math.floor(run.maxHp * 0.3);
+    const heal = Math.floor(run.maxHp * REST_HEAL_FRACTION);
     if (!game.restUpgrading) {
       text(ctx, 'The fire is warm and the ash keeps its distance. For now.', 640, 144, 16, PALETTE.inkDim, 'center');
       button(356, 230, 252, 104, `Rest — Heal ${heal} HP`, 'rest-heal', null, { size: 19, accent: PALETTE.good });
@@ -1578,7 +1667,7 @@ export function createRenderer(canvas) {
     } else if (game.screen === SCREEN_REST) {
       drawKeeperPixel(t, { x: 240, feetY: 560, h: 66 });
     } else if (game.screen === SCREEN_BOON || game.screen === SCREEN_REWARD
-      || game.screen === SCREEN_EVENT) {
+      || game.screen === SCREEN_SIGIL || game.screen === SCREEN_EVENT) {
       drawKeeperPixel(t, { x: 150, feetY: 660, h: 54 });
     }
     fx.draw(pctx);
@@ -1611,6 +1700,7 @@ export function createRenderer(canvas) {
       case SCREEN_MAP: drawMap(game, t); break;
       case SCREEN_COMBAT: drawCombat(game, t); break;
       case SCREEN_REWARD: drawReward(game); break;
+      case SCREEN_SIGIL: drawSigil(game); break;
       case SCREEN_REST: drawRest(game); break;
       case SCREEN_EVENT: drawEvent(game); break;
       case SCREEN_VICTORY: drawEnd(game, true); break;
@@ -1654,6 +1744,7 @@ export function createRenderer(canvas) {
     if (!combat) return;
     const queue = combat.fxQueue.splice(0);
     for (const item of queue) {
+      try {
       switch (item.kind) {
         case 'explosion':
           fx.explosion(item.x, item.y, { power: item.power || 1, ramp: item.ramp || 'ember' });
@@ -1694,8 +1785,18 @@ export function createRenderer(canvas) {
         case 'pixelfx':
           spawnPixelfx(item);
           break;
+        case 'emberfly':
+          // Kill embers arc to the Lv badge in the top bar.
+          for (let i = 0; i < 3; i += 1) {
+            fx.projectile(item.x, item.y, 330, 30,
+              { ramp: 'gold', dur: 0.55 + i * 0.12, arc: 60 });
+          }
+          break;
         default:
           break;
+      }
+      } catch {
+        // One broken effect request is dropped; the rest still spawn.
       }
     }
   }

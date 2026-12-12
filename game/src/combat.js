@@ -18,6 +18,7 @@ import { ENERGY_PER_TURN, DRAW_PER_TURN, HAND_CAP, ENEMY_Y, HERO_X, HERO_Y } fro
 import { cardStats } from './cards.js';
 import { makeEnemy, rollEncounter, enemyIntent, enemyMoves } from './enemies.js';
 import { createPiles, drawCards, playCardFromHand, discardHand } from './deck.js';
+import { hasSigil } from './sigils.js';
 
 // Lasting powers (from power cards). They live for the whole combat.
 export const POWERS = {
@@ -64,7 +65,7 @@ export function startCombat(run, tier, depth = 0) {
     energyMax: ENERGY_PER_TURN,
     block: 0,
     thorns: 0,
-    strength: 0,
+    strength: run.strengthBonus || 0, // Kindled Sigil stacks
     vuln: 0, // vulnerable turns left on the player
     powers: {},
     turn: 0,
@@ -76,6 +77,8 @@ export function startCombat(run, tier, depth = 0) {
     fxQueue: [],
     log: [],
     burnBonus: hasRelic(run, 'ember_lens') ? 1 : 0,
+    chain: 0, // reactions + detonations this turn (juice counter)
+    killEnergyUsed: 0, // Harvest Sigil refunds spent this turn
     shake: 0,
     hitStop: 0,
   };
@@ -87,6 +90,10 @@ export function startCombat(run, tier, depth = 0) {
   if (hasRelic(run, 'thorn_crown')) {
     combat.thorns += 3;
     combat.log.push('Thorn Crown bristles: +3 Thorns.');
+  }
+  if (hasSigil(run, 'aegis')) {
+    combat.thorns += 2;
+    combat.log.push('Aegis Sigil bristles: +2 Thorns.');
   }
   startTurn(run, combat);
   if (hasRelic(run, 'stone_heart')) {
@@ -103,6 +110,8 @@ export function startTurn(run, combat) {
   combat.energy = combat.energyMax;
   combat.selected = -1;
   combat.attacksThisTurn = 0;
+  combat.chain = 0;
+  combat.killEnergyUsed = 0;
   const draw = DRAW_PER_TURN + (combat.turn === 1 && hasRelic(run, 'gale_boots') ? 1 : 0);
   drawCards(combat.piles, run.rng, draw, HAND_CAP);
   if (combat.powers.stoneskin) {
@@ -187,6 +196,27 @@ function reactionPopup(combat, enemy, text, color, big = false) {
 function countReaction(run, combat) {
   combat.reactions = (combat.reactions || 0) + 1;
   run.stats.reactions = (run.stats.reactions || 0) + 1;
+  countChain(run, combat);
+}
+
+/** Chain juice: reactions and detonations this turn, celebrated at x3/x5/x10. */
+function countChain(run, combat) {
+  combat.chain = (combat.chain || 0) + 1;
+  if (combat.chain === 3 || combat.chain === 5 || combat.chain === 10) {
+    floatText(combat, 640, 150, `🔥 CHAIN x${combat.chain}!`, '#ffb347', 40,
+      { decay: 0.7, pop: 0.7, rise: 24 });
+    combat.events.push(`chain${combat.chain}`);
+    combat.shake = Math.max(combat.shake, 8);
+  }
+}
+
+/** Resonance Sigil: a reaction leaves +1 aura stack on every other foe. */
+function resonanceSpread(run, combat, source, aura) {
+  if (!hasSigil(run, 'resonance') || combat.result) return;
+  for (const e of aliveEnemies(combat)) {
+    if (e !== source) e[aura] = Math.min(AURA_CAP, e[aura] + 1);
+  }
+  combat.log.push('Resonance Sigil spreads the aura further.');
 }
 
 /** Stagger a charging foe out of its telegraphed blow. */
@@ -308,6 +338,7 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
     }
     if (enemy.alive) enemy.shock = Math.min(AURA_CAP, enemy.shock + n);
   }
+  resonanceSpread(run, combat, enemy, foreign);
 }
 
 /** Gale attack connects with an aura: spread it to the whole pack. */
@@ -316,7 +347,7 @@ function swirl(run, combat, enemy) {
   if (!aura || !enemy.alive) return;
   const n = Math.min(3, enemy[aura]);
   enemy[aura] -= n;
-  const spread = n + 1 + (hasRelic(run, 'cyclone_charm') ? 2 : 0);
+  const spread = n + 1 + (hasRelic(run, 'cyclone_charm') ? 2 : 0) + (hasSigil(run, 'resonance') ? 1 : 0);
   countReaction(run, combat);
   reactionPopup(combat, enemy, '🌀 SWIRL!', '#8fe3d8');
   combat.log.push(`SWIRL! ${aura} spreads to the whole pack (+${spread} stacks).`);
@@ -354,6 +385,7 @@ function crystallize(run, combat, enemy) {
   combat.shake = Math.max(combat.shake, 4);
   addBlock(run, combat, block);
   floatText(combat, HERO_X, HERO_Y - 96, `+${block} Block`, '#7fa8c9', 20);
+  resonanceSpread(run, combat, enemy, aura);
 }
 
 function killEnemy(run, combat, enemy, cause) {
@@ -362,6 +394,14 @@ function killEnemy(run, combat, enemy, cause) {
   combat.log.push(`${enemy.name} falls.`);
   run.stats.kills += 1;
   combat.fxQueue.push({ kind: 'death', x: enemy.x, y: enemy.y, defId: enemy.defId });
+  // Embers fly from the fallen foe to the keeper's level badge.
+  combat.fxQueue.push({ kind: 'emberfly', x: enemy.x, y: enemy.y });
+  if (hasSigil(run, 'harvest') && (combat.killEnergyUsed || 0) < 2 && !combat.result) {
+    combat.killEnergyUsed = (combat.killEnergyUsed || 0) + 1;
+    combat.energy = Math.min(9, combat.energy + 1);
+    floatText(combat, HERO_X, HERO_Y - 120, '+1 Energy ⚡', '#e8b13c', 20);
+    combat.log.push('Harvest Sigil refunds 1 Energy.');
+  }
   combat.hitStop = Math.max(combat.hitStop, 0.07);
   combat.shake = Math.max(combat.shake, 6);
   if (enemy.boss) combat.log.push('The Ashen King is unmade!');
@@ -390,7 +430,12 @@ function dealDamageToEnemy(run, combat, enemy, base, opts = {}) {
       combat.events.push('block');
     }
   }
+  const overkill = remaining - enemy.hp;
   enemy.hp -= remaining;
+  if (overkill >= 2) {
+    floatText(combat, enemy.x, enemy.y - 118, `溢出 OVERKILL +${overkill}`, '#e8c85a', 24,
+      { decay: 0.8, pop: 0.6, rise: 36 });
+  }
   enemy.flash = 1;
   enemy.kx = Math.max(enemy.kx || 0, Math.min(26, 6 + amount * 0.7));
   if (opts.bigFloat) {
@@ -466,6 +511,7 @@ function checkEnd(run, combat) {
 
 /** Detonate one foe's Burn: the payoff clears it and staggers a charge. */
 function detonate(run, combat, enemy, multiple) {
+  countChain(run, combat);
   const burn = enemy.burn;
   const dmg = burn * multiple;
   combat.fxQueue.push({
@@ -491,6 +537,7 @@ function detonate(run, combat, enemy, multiple) {
 
 /** Maelstrom / Tempest: cash in a Wet or Shock aura like Burnout does Burn. */
 function payoffAura(run, combat, enemy, aura, multiple) {
+  countChain(run, combat);
   const stacks = enemy[aura];
   const dmg = stacks * multiple;
   const label = aura === 'wet' ? 'MAELSTROM' : 'TEMPEST';
@@ -570,6 +617,19 @@ export function playCard(run, combat, handIndex, targetIndex) {
     let perHit = card.dmg + (card.dmgEqThorns ? combat.thorns * card.dmgEqThorns : 0);
     if (hits > 1 && hasRelic(run, 'storm_quiver')) perHit += 1;
     if (combat.powers.momentum) perHit += Math.min(3, combat.attacksThisTurn);
+    // Blast Sigil: attack cards can crit — bigger hit, splash to the pack.
+    const crit = hasSigil(run, 'crit_splash') && card.type === 'attack'
+      && run.rng.next() < 0.25;
+    if (crit) {
+      perHit = Math.ceil(perHit * 1.5);
+      if (targets[0]) {
+        floatText(combat, targets[0].x, targets[0].y - 122, '💥 CRIT!', '#ffe14d', 34,
+          { decay: 0.75, pop: 0.7, rise: 30 });
+      }
+      combat.events.push('crit');
+      combat.shake = Math.max(combat.shake, 10);
+      combat.log.push('CRIT! The Blast Sigil flares.');
+    }
     for (let h = 0; h < hits; h += 1) {
       for (const e of targets) {
         combat.fxQueue.push({
@@ -582,6 +642,16 @@ export function playCard(run, combat, handIndex, targetIndex) {
         if (combat.result) break;
       }
       if (combat.result) break;
+    }
+    if (crit && targets.length === 1 && !combat.result) {
+      const splash = Math.ceil((perHit * hits) / 2);
+      for (const e of aliveEnemies(combat)) {
+        if (e !== targets[0]) {
+          dealDamageToEnemy(run, combat, e, splash,
+            { cause: 'splash', noStrength: true, ramp: 'ember' });
+        }
+        if (combat.result) break;
+      }
     }
     // Wind spreads auras; stone shards them into Block. Once per target
     // per card, after the hits land (so Cinder Gale swirls its own Burn).
@@ -660,6 +730,19 @@ export function playCard(run, combat, handIndex, targetIndex) {
 /** End the player's turn: pyre kindles, enemies burn, then act, then a new turn. */
 export function endTurn(run, combat) {
   if (combat.result) return;
+  // Aegis Sigil: leftover Block strikes the pack before it fades.
+  if (hasSigil(run, 'aegis') && combat.block > 0) {
+    const dmg = Math.ceil(combat.block / 2);
+    combat.block = 0;
+    floatText(combat, HERO_X, HERO_Y - 110, `🛡 AEGIS -${dmg}`, '#d8cbb2', 26);
+    combat.log.push(`Aegis Sigil: leftover Block strikes all foes for ${dmg}.`);
+    for (const e of aliveEnemies(combat)) {
+      dealDamageToEnemy(run, combat, e, dmg,
+        { cause: 'aegis', noStrength: true, ramp: 'stone' });
+      if (combat.result) break;
+    }
+    if (combat.result) return;
+  }
   discardHand(combat.piles);
   combat.selected = -1;
   if (combat.powers.pyre) {
@@ -682,6 +765,18 @@ export function endTurn(run, combat) {
   // Each living enemy performs its intent (snapshot: summons join next turn).
   for (const e of aliveEnemies(combat)) {
     if (!e.alive) continue;
+    // Affixed variants: shielded re-raises its wall; enraged frenzies
+    // below half health (once).
+    if (e.variant === 'shielded') {
+      e.block += 6;
+      floatText(combat, e.x, e.y - 78, '+6 block', '#7fa8c9', 18);
+    } else if (e.variant === 'enraged' && !e.enraged && e.hp <= e.maxHp / 2) {
+      e.enraged = true;
+      e.strength += 3;
+      floatText(combat, e.x, e.y - 112, 'ENRAGED!', '#e5484d', 28);
+      combat.log.push(`${e.name} flies into a frenzy! +3 Strength.`);
+      combat.fxQueue.push({ kind: 'burst', x: e.x, y: e.y, ramp: 'blood', count: 24, speed: 30 });
+    }
     enemyAct(run, combat, e);
     if (combat.result) return;
     if (e.vuln > 0) e.vuln -= 1;
@@ -864,7 +959,7 @@ export function reactionPreview(run, combat, card, target) {
   }
   if (card.type === 'attack' && card.family === 'gale' && anyAura(target)) {
     const aura = anyAura(target);
-    const spread = Math.min(3, target[aura]) + 1 + (hasRelic(run, 'cyclone_charm') ? 2 : 0);
+    const spread = Math.min(3, target[aura]) + 1 + (hasRelic(run, 'cyclone_charm') ? 2 : 0) + (hasSigil(run, 'resonance') ? 1 : 0);
     return { name: 'SWIRL', text: `🌀 SWIRL! Spreads +${spread} ${aura} to every other foe. Click an enemy.` };
   }
   if (card.type === 'attack' && card.family === 'stone' && anyAura(target)) {

@@ -7,7 +7,7 @@ export const PLAYER_MAX_HP = 70;
 export const ENERGY_PER_TURN = 3;
 export const DRAW_PER_TURN = 5;
 export const HAND_CAP = 10;
-export const REST_HEAL_FRACTION = 0.3;
+export const REST_HEAL_FRACTION = 0.35;
 
 export const PALETTE = {
   bg: '#171310',
@@ -77,8 +77,8 @@ export const HERO_FEET_Y = 468;
 export const HERO_Y = 352;
 
 // Map layout.
-export const MAP_LEFT = 175;
-export const MAP_RIGHT = 1105;
+export const MAP_LEFT = 150;
+export const MAP_RIGHT = 1130;
 export const MAP_TOP = 228;
 export const MAP_BOTTOM = 488;
 

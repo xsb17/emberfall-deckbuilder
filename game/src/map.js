@@ -1,20 +1,23 @@
 // The expedition map: two floors of branching columns. Floor 1 ends at an
 // elite gate; clearing it descends to floor 2, which ends at the Ashen King.
-// A node has a type (battle / elite / rest / treasure / event / boss), a
+// A node has a type (battle / elite / trial / rest / treasure / event / boss), a
 // column and row, and links to the next column's nodes. The player may only
 // step to a node linked from the one they stand on.
 import { MAP_LEFT, MAP_RIGHT, MAP_TOP, MAP_BOTTOM } from './config.js';
 
 // Column layout per floor: each entry lists the node types in that column.
-// Floor 1 (5 rooms): open with a battle, choose elite-or-rest, battle-or-
-// treasure, rest-or-event, then the elite gate down.
-// Floor 2 (7 rooms): harder battles, two elite chances, the King at the end.
+// Both floors run 8 rooms (16 total): battles and choices, an elite, a
+// trial room (a harder affixed variant guarding a sigil), treasure and
+// campfires to feed the build, then the gate elite / the King.
 export const FLOOR_COLUMNS = {
   1: [
     ['battle'],
+    ['battle', 'event'],
     ['elite', 'rest'],
     ['battle', 'treasure'],
-    ['rest', 'event'],
+    ['trial', 'rest'],
+    ['battle', 'event'],
+    ['treasure', 'rest'],
     ['elite'],
   ],
   2: [
@@ -22,8 +25,9 @@ export const FLOOR_COLUMNS = {
     ['battle', 'event'],
     ['elite', 'rest'],
     ['battle', 'treasure'],
-    ['rest', 'event'],
-    ['elite'],
+    ['trial', 'rest'],
+    ['battle', 'event'],
+    ['elite', 'rest'],
     ['boss'],
   ],
 };
@@ -33,6 +37,7 @@ export const TOTAL_ROOMS = FLOOR_COLUMNS[1].length + FLOOR_COLUMNS[2].length;
 export const NODE_LABELS = {
   battle: 'Battle',
   elite: 'Elite',
+  trial: 'Trial',
   rest: 'Rest',
   treasure: 'Treasure',
   event: 'Event',
@@ -42,6 +47,7 @@ export const NODE_LABELS = {
 export const NODE_GLYPHS = {
   battle: '⚔',
   elite: '💀',
+  trial: '⚜',
   rest: '🔥',
   treasure: '💎',
   event: '?',

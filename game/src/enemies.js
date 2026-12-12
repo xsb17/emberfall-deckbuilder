@@ -146,6 +146,7 @@ const TIER_SCALE = {
   normal: { hp: 1.12, dmg: 1 },
   hard: { hp: 1.22, dmg: 2 },
   elite: { hp: 1.0, dmg: 1 },
+  trial: { hp: 1.0, dmg: 2 },
   boss: { hp: 1.0, dmg: 0 },
 };
 
@@ -158,9 +159,9 @@ export function makeEnemy(id, rng, opts = {}) {
   const tier = opts.tier || 'normal';
   const scale = TIER_SCALE[tier] || TIER_SCALE.normal;
   const depth = opts.depth || 0;
-  const hpMult = scale.hp * (1 + 0.035 * depth);
+  const hpMult = scale.hp * (1 + 0.028 * depth);
   const hp = Math.round(rng.int(def.hp[0], def.hp[1]) * hpMult);
-  const dmgBonus = scale.dmg + Math.floor(depth / 4);
+  const dmgBonus = scale.dmg + Math.floor(depth / 5);
   return {
     defId: id, name: def.name, glyph: def.glyph, color: def.color, boss: !!def.boss,
     hp, maxHp: hp, block: 0, burn: 0, wet: 0, shock: 0, vuln: 0, strength: 0, thorns: 0,
@@ -172,12 +173,31 @@ export function makeEnemy(id, rng, opts = {}) {
       : id === 'pyre_witch' ? def.moves.slice()
         : rng.shuffle(def.moves.slice()),
     moveIndex: (def.boss || id === 'pyre_witch') ? 0 : rng.int(0, def.moves.length - 1),
-    elite: !!def.elite, enraged: false, alive: true,
+    elite: !!def.elite, enraged: false, alive: true, variant: null,
     // `big` moves are announced a turn early: this holds the telegraphed move.
     telegraph: null,
     // Render-only animation state, decayed by the main loop.
     flash: 0, kx: 0, lunge: 0, x: 880, y: 238,
   };
+}
+
+/**
+ * Elite variants: an existing foe scaled up and tinted with an affix.
+ * Shielded starts behind a wall of Block and re-raises it each turn;
+ * Enraged hits harder and, below half health, flies into a frenzy.
+ * Used by trial rooms (a normal foe made monstrous) and floor elites.
+ */
+export const AFFIXES = ['shielded', 'enraged'];
+
+export function applyVariant(enemy, affix, hpMult = 1.15) {
+  enemy.variant = affix;
+  enemy.elite = true;
+  enemy.name = `${affix === 'shielded' ? 'Shielded' : 'Enraged'} ${enemy.name}`;
+  enemy.maxHp = Math.round(enemy.maxHp * hpMult);
+  enemy.hp = enemy.maxHp;
+  if (affix === 'shielded') enemy.block = 12;
+  if (affix === 'enraged') enemy.dmgBonus += 1;
+  return enemy;
 }
 
 /** The enemy's current move list (the King's changes when it enrages). */
@@ -203,7 +223,14 @@ export function enemyIntent(enemy) {
 export function rollEncounter(rng, tier, depth = 0) {
   if (tier === 'boss') return [makeEnemy('ashen_king', rng, { tier, depth })];
   if (tier === 'elite') {
-    return [makeEnemy(rng.pick(ELITE_IDS), rng, { tier, depth })];
+    const foe = makeEnemy(rng.pick(ELITE_IDS), rng, { tier, depth });
+    return [applyVariant(foe, rng.pick(AFFIXES), 1.15)];
+  }
+  if (tier === 'trial') {
+    // One familiar foe, doubled and affixed: the trial guarding a sigil.
+    const pool = depth >= 8 ? POOLS.hard : POOLS.normal;
+    const foe = makeEnemy(rng.pick(pool), rng, { tier, depth });
+    return [applyVariant(foe, rng.pick(AFFIXES), 1.85)];
   }
   const pool = POOLS[tier] || POOLS.normal;
   let count = 1;

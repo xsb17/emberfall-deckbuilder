@@ -7,6 +7,7 @@ import { cardStats, CARD_LIST, makeCard } from './cards.js';
 import { makeEnemy, ENEMY_LIST } from './enemies.js';
 import { availableNodes, generateMap } from './map.js';
 import { RELIC_LIST } from './relics.js';
+import { rollSigils, applySigil } from './sigils.js';
 
 /**
  * The autopilot: detonate fat Burn stacks, block when the incoming turn
@@ -93,11 +94,12 @@ export function autopilotCombat(run, combat) {
 
 /**
  * The one staged run behind every screenshot, so the four frames tell one
- * consistent story. Timeline: floor 1 cleared (5 rooms), floor 2 battle,
- * battle, then the elite in column 2 — 8 rooms cleared, 54/70 HP.
- * Before the elite: 15 cards, 3 relics. The elite grants Powder Keg
- * (counted before the reward screen, as in real play) and the keeper
- * picks Thunderclap+, so map/cover show 16 cards and 4 relics.
+ * consistent story. Timeline: floor 1 cleared (8 rooms, sigils from its
+ * trial room and gate elite), floor 2 battle, battle, then the elite in
+ * column 2 — 11 rooms cleared, 54/70 HP, keeper Lv.3 with Blast and
+ * Harvest sigils. Before the elite: 15 cards, 3 relics. The elite grants
+ * Powder Keg (counted before the sigil screen, as in real play) and the
+ * keeper picks Thunderclap+, so map/cover show 16 cards and 4 relics.
  */
 function stageRun(run, startRun) {
   startRun(run);
@@ -110,8 +112,9 @@ function stageRun(run, startRun) {
   const burnout = run.deck.find((c) => c.id === 'burnout');
   if (burnout) burnout.upgraded = true;
   run.hp = 54;
-  run.stats.kills = 11;
-  run.stats.roomsCleared = 8;
+  run.stats.kills = 14;
+  run.stats.roomsCleared = 11;
+  run.sigils = ['crit_splash', 'harvest'];
   run.act = 2;
   run.map = generateMap(run.rng, 2);
   // The road actually travelled on floor 2: battle, battle, elite.
@@ -151,17 +154,18 @@ export function stageShot(name, run, startRun, enterNode) {
     return 'map';
   }
   if (name === 'reward') {
-    // The floor-2 elite just felled: Powder Keg already gained and
-    // counted in the top bar (4/12), three archetype cards on offer.
+    // The floor-2 elite just felled and its card taken (Thunderclap+):
+    // Powder Keg already gained and counted (4/12), and the sigil choice
+    // is on screen — the progression moment, keeper about to hit Lv.4.
     stageRun(run, startRun);
-    run.relics.push('powder_keg');
-    run.reward = {
-      cards: [makeCard('maelstrom'), makeCard('thunderclap', true), makeCard('avalanche')],
+    stageAfterElite(run);
+    run.sigil = {
+      options: ['starforge', 'resonance', 'kindled'],
+      gate: false,
       relic: 'powder_keg',
-      elite: true,
     };
-    run.screen = 'reward';
-    return 'reward';
+    run.screen = 'sigil';
+    return 'sigil';
   }
   if (name === 'end') {
     for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -176,7 +180,7 @@ export function stageShot(name, run, startRun, enterNode) {
     run.stats.battlesWon = 9;
     run.stats.cardsPlayed = 148;
     run.stats.damageTaken = 96;
-    run.stats.roomsCleared = 12;
+    run.stats.roomsCleared = 16;
     run.hp = 31;
     run.screen = 'victory';
     return 'victory';
@@ -198,7 +202,7 @@ export function stageShot(name, run, startRun, enterNode) {
   combat.turn = 3;
   const foeIds = ['ash_wraith', 'rust_brute', 'cinder_imp'];
   combat.enemies = foeIds.map((id) => {
-    const enemy = makeEnemy(id, run.rng, { tier: 'hard', depth: 8 });
+    const enemy = makeEnemy(id, run.rng, { tier: 'hard', depth: 11 });
     enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * 0.62));
     enemy.hp = enemy.maxHp;
     return enemy;
@@ -219,6 +223,7 @@ export function stageShot(name, run, startRun, enterNode) {
   combat.thorns = 3; // Bramble Wall on an earlier turn (thorns persist)
   combat.powers = { momentum: true };
   combat.energy = 2; // Cinder Slash (1) already spent this turn
+  combat.chain = 5; // reactions + detonations chained this turn
   combat.log = [
     'Power gained: Momentum.',
     'OVERLOAD! Rust Brute explodes for 13 damage to all enemies.',
@@ -242,6 +247,10 @@ export function stageShot(name, run, startRun, enterNode) {
       x: imp.x - 28, y: 176, text: '-13', color: '#ffd23c',
       life: 0.8, size: 36, decay: 0.75, pop: 0.7, rise: 30,
     },
+    {
+      x: 440, y: 150, text: '🔥 CHAIN x5!', color: '#ffb347',
+      life: 0.8, size: 40, decay: 0.7, pop: 0.7, rise: 24,
+    },
   ];
   combat.piles.hand = [
     makeCard('tide_splash'), makeCard('spark_strike'), makeCard('cinder_gale'),
@@ -263,7 +272,7 @@ export function playFullRun(run, attempt, startRun, enterNode) {
   startRun(run, run.seed + attempt * 7919);
   run.onBoonPick(0);
   let guard = 0;
-  while (run.screen !== 'victory' && run.screen !== 'defeat' && guard < 60) {
+  while (run.screen !== 'victory' && run.screen !== 'defeat' && guard < 90) {
     guard += 1;
     if (run.screen === 'map') {
       const avail = availableNodes(run.map);
@@ -273,6 +282,8 @@ export function playFullRun(run, attempt, startRun, enterNode) {
       if (rest && run.hp < run.maxHp * 0.5) node = rest;
       const treasure = avail.find((n) => n.type === 'treasure');
       if (treasure && run.hp >= run.maxHp * 0.5) node = treasure;
+      const trial = avail.find((n) => n.type === 'trial');
+      if (trial && run.hp >= run.maxHp * 0.55) node = trial;
       const boss = avail.find((n) => n.type === 'boss');
       if (boss) node = boss;
       enterNode(run, node, { auto: true });
@@ -282,6 +293,8 @@ export function playFullRun(run, attempt, startRun, enterNode) {
       else if (run.combat.result === 'lose') run.onCombatLost();
     } else if (run.screen === 'reward') {
       run.onRewardPick(0);
+    } else if (run.screen === 'sigil') {
+      run.onSigilPick(0);
     } else if (run.screen === 'rest') {
       if (run.hp < run.maxHp * 0.62) run.onRestHeal();
       else {
@@ -387,6 +400,18 @@ export function selfTest(run, startRun, enterNode) {
       playCard(run, combat, 0, 1); // Stone attack on b -> CRYSTALLIZE its Shock
       if (combat.block <= blockBefore) failures.push('Crystallize granted no Block');
     }
+    // 6. Sigils: offers roll three, Starforge doubles a card's damage.
+    startRun(run, 23);
+    const offer = rollSigils(run.rng, run);
+    if (offer.length !== 3) failures.push('sigil offer is not three');
+    const before = run.deck.map((c) => cardStats(c).dmg || 0);
+    applySigil(run, 'starforge');
+    const starred = run.deck.findIndex((c) => c.star);
+    if (starred < 0) failures.push('starforge starred no card');
+    else if (before[starred] > 0 && cardStats(run.deck[starred]).dmg !== before[starred] * 2) {
+      failures.push('starforge did not double damage');
+    }
+    if (run.sigils.length !== 1) failures.push('sigil not recorded on run');
   } catch (err) {
     failures.push(`exception: ${err && err.message ? err.message : String(err)}`);
   }

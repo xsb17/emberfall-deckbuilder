@@ -116,8 +116,8 @@ export function cardDef(id) {
 }
 
 /** A card instance in a deck: its definition id plus whether it is upgraded. */
-export function makeCard(id, upgraded = false) {
-  return { id, upgraded };
+export function makeCard(id, upgraded = false, star = false) {
+  return { id, upgraded, star };
 }
 
 /** Effective stats of a card instance, with its upgrade applied. */
@@ -130,7 +130,12 @@ export function cardStats(inst) {
       out[key] = key === 'cost' ? def.up[key] : (def[key] || 0) + def.up[key];
     }
   }
-  out.name = def.name + (inst.upgraded ? '+' : '');
+  // Starforge Sigil: a starred card's damage is doubled, gold-rimmed.
+  if (inst.star) {
+    if (out.dmg) out.dmg *= 2;
+    out.text = `${def.text} ★ Star-forged: damage doubled.`;
+  }
+  out.name = def.name + (inst.upgraded ? '+' : '') + (inst.star ? '★' : '');
   return out;
 }
 

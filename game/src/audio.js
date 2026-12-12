@@ -59,6 +59,10 @@ export function playSound(name) {
     case 'zap': blip(1560, 0.08, 'square', 0.13); blip(1040, 0.1, 'square', 0.12, 0.05); blip(2080, 0.12, 'sawtooth', 0.09, 0.11); blip(784, 0.14, 'square', 0.08, 0.16); break;
     case 'swirl': blip(392, 0.24, 'sine', 0.13); blip(587, 0.24, 'sine', 0.13, 0.08); blip(880, 0.28, 'sine', 0.12, 0.16); break;
     case 'crystal': blip(1318, 0.16, 'triangle', 0.14); blip(1760, 0.22, 'triangle', 0.13, 0.07); blip(2349, 0.18, 'sine', 0.08, 0.13); break;
+    case 'crit': blip(220, 0.18, 'sawtooth', 0.2); blip(1320, 0.12, 'square', 0.12, 0.01); break;
+    case 'chain3': blip(659, 0.14, 'triangle', 0.16); blip(880, 0.16, 'triangle', 0.16, 0.07); break;
+    case 'chain5': blip(784, 0.14, 'triangle', 0.18); blip(1047, 0.18, 'triangle', 0.18, 0.07); blip(1319, 0.2, 'triangle', 0.16, 0.14); break;
+    case 'chain10': blip(1047, 0.16, 'triangle', 0.2); blip(1319, 0.18, 'triangle', 0.2, 0.07); blip(1568, 0.22, 'triangle', 0.2, 0.14); blip(2093, 0.3, 'sine', 0.18, 0.21); break;
     case 'click': blip(440, 0.05, 'sine', 0.07); break;
     case 'reward': blip(587, 0.1, 'triangle', 0.12); blip(880, 0.16, 'triangle', 0.12, 0.09); break;
     default: break;
