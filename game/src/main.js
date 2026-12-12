@@ -237,10 +237,12 @@ function createRun(seedValue) {
     },
     onEventOption(index) {
       const ev = this.event;
-      if (!ev || !ev.options[index]) return;
+      // Outcome guard: a double-click must not settle the event twice.
+      if (!ev || ev.outcome || !ev.options[index]) return;
       ev.outcome = ev.options[index].apply(this);
     },
     onEventContinue() {
+      if (!this.event || !this.event.outcome) return;
       this.stats.roomsCleared += 1;
       this.event = null;
       this.screen = SCREEN_MAP;

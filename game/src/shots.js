@@ -408,7 +408,9 @@ export function selfTest(run, startRun, enterNode) {
       if (a.hp >= aHp - 10) failures.push('Vaporize did not burst');
       playCard(run, combat, 0, 0); // Wet on all
       playCard(run, combat, 0, 0); // Shock on Wet -> ELECTRO-CHARGED
-      if (a.shock <= 0) failures.push('Electro-Charged left no Shock');
+      // 2 Shock applied, 1 Wet consumed it: exactly the 1 leftover
+      // Shock sticks (the old code added the consumed stack back).
+      if (a.shock !== 1) failures.push('Electro-Charged did not consume Shock');
       playCard(run, combat, 0, 0); // Gale attack -> SWIRL spreads Shock to b
       if (b.shock <= 0) failures.push('Swirl did not spread the aura');
       const blockBefore = combat.block;

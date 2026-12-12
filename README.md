@@ -24,8 +24,8 @@ start alike.
 a **trial room** (one familiar foe doubled and affixed — Shielded or Enraged),
 or clearing a floor offers a pick of three sigils, and every sigil raises the
 keeper's level. Blast Sigil crits splash the pack, Resonance spreads every
-reaction further, Harvest refunds energy on kills, Aegis turns leftover Block
-into a strike, Starforge doubles your best card's damage gold-rimmed, and
+reaction further, Harvest refunds energy on kills (max 2 per turn), Aegis turns half of
+leftover Block into a strike, Starforge doubles your best card's damage gold-rimmed, and
 Kindled stacks Strength and health. Every attack can crit (15%, +50% damage,
 40% splash) and heavy cards splash 65% to the rest of the pack; chaining
 reactions in one turn builds a 🔥 CHAIN counter where each reaction makes
@@ -38,15 +38,17 @@ element triggers a Genshin-style **elemental reaction**:
 
 - 🔥+⚡ **OVERLOAD** — explosion: heavy damage to *all* enemies, staggers charges.
 - 🔥+💧 **VAPORIZE** — a huge single-target steam burst.
-- ⚡+💧 **ELECTRO-CHARGED** — lightning chains through every Wet foe.
+- ⚡+💧 **ELECTRO-CHARGED** — lightning chains through every Wet foe,
+  consuming the Shock.
 - 🍃 **SWIRL** — Gale attacks spread a foe's aura to the whole pack
   (fire swirls become a fire tornado) and batter every foe.
 - 🗿 **CRYSTALLIZE** — Stone attacks shard a foe's aura into Block for you.
 
 - **Ember — detonate.** Stack Burn, then cash it in: Burnout deals 4x
   the Burn and *staggers* a charging attack; Backdraft detonates the whole
-  pack at 3x. Elites and the King cap a single detonation at 70% of their
-  max HP — normal foes just explode.
+  pack at 3x. Elites and the King cap any single payoff hit (detonation,
+  Vaporize, Maelstrom, Tempest) at 70% of their max HP, counted after
+  Vulnerable — normal foes just explode.
 - **Gale — flurry + swirl.** Multi-hit draw/energy chains, and every Gale
   attack swirls auras across the pack.
 - **Stone — thorns + crystallize.** Block that bites back, plus aura shards.
@@ -55,7 +57,8 @@ element triggers a Genshin-style **elemental reaction**:
 - **Volt — charge.** Stack Shock for Overload, or discharge it with Tempest.
 
 The starter deck already holds one Tide and one Volt card, so a reaction can
-fire in battle 1; rewards always offer three different families.
+fire in battle 1; rewards offer three cards from different families (a
+payoff card sometimes swaps into a slot).
 
 ![An elite felled: choose an Ember Sigil and level up](screenshots/2-reward.jpg)
 
@@ -71,9 +74,10 @@ fire in battle 1; rewards always offer three different families.
   reaction amplifiers Steam Engine (Vaporize +50%), Powder Keg (Overload
   +10), Cyclone Charm (Swirl spreads +2). Elites and treasure grant them.
 - **10 foe kinds** — Ash Hound, Ember Bat, Rust Brute, Cinder Imp (buffs its
-  pack), Ash Wraith (heals and weakens you); elites Grave Knight, Slag Golem
-  (shielded and thorny), Pyre Witch (summons imps and rallies allies); and
-  the Ashen King, who enrages below half health. Late rooms field four-foe
+  pack), Ash Wraith (heals and weakens you), and the ember sprites below;
+  elites Grave Knight, Slag Golem (shielded and thorny), Pyre Witch
+  (summons imps and rallies allies); and the Ashen King, who enrages
+  below half health. Late rooms field four-foe
   packs led by an affixed variant. Every enemy telegraphs its
   intent, including charging heavy attacks you can stagger with a detonation.
 - **Ember sprites （烬灵）** — frail motes of living element that drift into
@@ -100,7 +104,7 @@ fire in battle 1; rewards always offer three different families.
 - Number keys 1–9 play cards; **E** ends the turn; **M** mutes.
 - On reward/boon screens, 1–3 picks, **S** skips a card reward.
 - `?seed=N` replays a specific run. `?selftest=1` auto-plays 40 full runs
-  and reports PASS/FAIL (the autopilot wins roughly two runs in five;
+  and reports PASS/FAIL (the autopilot wins roughly half its runs;
   it also unit-checks all five reactions and the sigil system).
 
 ## Run it

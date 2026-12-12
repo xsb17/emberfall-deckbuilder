@@ -10,7 +10,7 @@
 // min(applied, aura) stacks and triggers:
 //   Fire + Shock  OVERLOAD       AoE blast, staggers charging foes
 //   Fire + Wet    VAPORIZE       huge single-target hit
-//   Shock + Wet   ELECTRO-CHARGED chain hit to every Wet foe, leaves Shock
+//   Shock + Wet   ELECTRO-CHARGED chain hit to every Wet foe, consumes Shock
 // Gale attacks SWIRL: consume up to 3 aura stacks, spread them (plus one)
 // to every other foe. Stone attacks CRYSTALLIZE: consume up to 3 aura
 // stacks into Block. Burn detonation (Burnout) remains the Ember core.
@@ -327,7 +327,8 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
     }
   } else if (pair === 'burn+wet') {
     // VAPORIZE: steam burst, one huge hit.
-    const dmg = Math.round((15 + 12 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1) * chainMult);
+    const raw = Math.round((15 + 12 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1) * chainMult);
+    const dmg = cappedDamage(enemy, raw, true);
     reactionPopup(combat, enemy, '♨ VAPORIZE!', '#d8f4ff');
     combat.log.push(`VAPORIZE! ${enemy.name} takes ${dmg} steam damage.`);
     combat.fxQueue.push(
@@ -337,13 +338,14 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
     combat.events.push('vaporize');
     combat.hitStop = Math.max(combat.hitStop, 0.14);
     combat.shake = Math.max(combat.shake, 12);
-    dealDamageToEnemy(run, combat, enemy, dmg, {
-      cause: 'vaporize', noStrength: true, ramp: 'tide',
+    dealDamageToEnemy(run, combat, enemy, raw, {
+      cause: 'vaporize', noStrength: true, ramp: 'tide', eliteCap: true,
       bigFloat: true, floatColor: '#d8f4ff',
     });
   } else if (pair === 'shock+wet') {
-    // ELECTRO-CHARGED: the current chains through every Wet foe and
-    // leaves the target charged with Shock.
+    // ELECTRO-CHARGED: the current chains through every Wet foe. The
+    // Shock stacks are consumed like every other reaction (applyAura
+    // already deducted them; any unspent applied stacks stick).
     const dmg = Math.round((5 + 4 * n) * chainMult);
     reactionPopup(combat, enemy, '⚡ ELECTRO-CHARGED!', '#e8c85a');
     combat.log.push(`ELECTRO-CHARGED! ${dmg} damage chains through the Wet foes.`);
@@ -360,7 +362,6 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
       dealDamageToEnemy(run, combat, e, dmg, { cause: 'electro', noStrength: true, ramp: 'volt' });
       if (combat.result) break;
     }
-    if (enemy.alive) enemy.shock = Math.min(AURA_CAP, enemy.shock + n);
   }
   resonanceSpread(run, combat, enemy, foreign);
 }
@@ -420,7 +421,22 @@ function crystallize(run, combat, enemy) {
   resonanceSpread(run, combat, enemy, aura);
 }
 
+/**
+ * Damage after Vulnerable, with the elite/Boss single-hit cap applied
+ * AFTER the multiplier (cap-then-multiply reached ~105% of max HP).
+ * Shared by settlement and previews so the numbers always agree.
+ */
+function cappedDamage(enemy, base, eliteCap) {
+  let amount = base;
+  if (enemy.vuln > 0) amount = Math.floor(amount * 1.5);
+  if (eliteCap && (enemy.elite || enemy.boss)) {
+    amount = Math.min(amount, Math.floor(enemy.maxHp * 0.7));
+  }
+  return Math.max(0, amount);
+}
+
 function killEnemy(run, combat, enemy, cause) {
+  if (!enemy.alive) return; // no double-kill, no double Harvest refund
   enemy.hp = 0;
   enemy.alive = false;
   combat.log.push(`${enemy.name} falls.`);
@@ -454,9 +470,8 @@ function killEnemy(run, combat, enemy, cause) {
 
 function dealDamageToEnemy(run, combat, enemy, base, opts = {}) {
   if (!enemy.alive) return 0;
-  let amount = base + (opts.noStrength ? 0 : combat.strength);
-  if (enemy.vuln > 0) amount = Math.floor(amount * 1.5);
-  amount = Math.max(0, amount);
+  const withStrength = base + (opts.noStrength ? 0 : combat.strength);
+  const amount = cappedDamage(enemy, withStrength, !!opts.eliteCap);
   let remaining = amount;
   if (enemy.block > 0) {
     const absorbed = Math.min(enemy.block, remaining);
@@ -561,34 +576,36 @@ function dealDamageToPlayer(run, combat, amount, attacker) {
 
 function checkEnd(run, combat) {
   if (combat.result) return;
-  if (aliveEnemies(combat).length === 0) {
-    combat.result = 'win';
-    combat.events.push('win');
-    run.stats.battlesWon += 1;
-  } else if (run.hp <= 0) {
+  // Mutual kill is a loss: check the keeper first.
+  if (run.hp <= 0) {
     run.hp = 0;
     combat.result = 'lose';
     combat.events.push('lose');
+  } else if (aliveEnemies(combat).length === 0) {
+    combat.result = 'win';
+    combat.events.push('win');
+    run.stats.battlesWon += 1;
   }
 }
 
 /** Detonate one foe's Burn: the payoff clears it and staggers a charge. */
 function detonate(run, combat, enemy, multiple) {
+  // Zero-stack payoff is a no-op: no chain, stagger, or energy refund.
+  if (!enemy.alive || enemy.burn <= 0) return 0;
   countChain(run, combat);
   const burn = enemy.burn;
   // Uncapped vs normal foes (one blast clears the pack); elites and the
-  // King cap a single detonation at 70% of max HP so they cannot be
-  // one-shot from full.
-  const dmg = (enemy.elite || enemy.boss)
-    ? Math.min(burn * multiple, Math.floor(enemy.maxHp * 0.7))
-    : burn * multiple;
+  // King cap a single detonation at 70% of max HP (after Vulnerable)
+  // so they cannot be one-shot from full.
+  const raw = burn * multiple;
+  const dmg = cappedDamage(enemy, raw, true);
   combat.fxQueue.push({
     kind: 'explosion', x: enemy.x, y: enemy.y,
     power: 0.75 + Math.min(1.15, burn / 9),
   });
   combat.events.push('detonate');
   combat.hitStop = Math.max(combat.hitStop, burn >= 6 ? 0.13 : 0.08);
-  dealDamageToEnemy(run, combat, enemy, dmg, { cause: 'detonate', noFx: true, noStrength: true });
+  dealDamageToEnemy(run, combat, enemy, raw, { cause: 'detonate', noFx: true, noStrength: true, eliteCap: true });
   if (enemy.alive) {
     stagger(run, combat, enemy);
     enemy.burn = 0;
@@ -605,9 +622,12 @@ function detonate(run, combat, enemy, multiple) {
 
 /** Maelstrom / Tempest: cash in a Wet or Shock aura like Burnout does Burn. */
 function payoffAura(run, combat, enemy, aura, multiple) {
+  // Zero-stack payoff is a no-op: no chain or stagger.
+  if (!enemy.alive || enemy[aura] <= 0) return 0;
   countChain(run, combat);
   const stacks = enemy[aura];
-  const dmg = stacks * multiple;
+  const raw = stacks * multiple;
+  const dmg = cappedDamage(enemy, raw, true);
   const label = aura === 'wet' ? 'MAELSTROM' : 'TEMPEST';
   reactionPopup(combat, enemy, `${aura === 'wet' ? '🌊' : '🌩'} ${label}!`,
     aura === 'wet' ? '#7fc4e0' : '#e8c85a');
@@ -621,8 +641,8 @@ function payoffAura(run, combat, enemy, aura, multiple) {
   }
   combat.hitStop = Math.max(combat.hitStop, stacks >= 5 ? 0.12 : 0.08);
   combat.shake = Math.max(combat.shake, 9);
-  dealDamageToEnemy(run, combat, enemy, dmg,
-    { cause: label.toLowerCase(), noStrength: true, ramp: AURA_RAMP[aura] });
+  dealDamageToEnemy(run, combat, enemy, raw,
+    { cause: label.toLowerCase(), noStrength: true, ramp: AURA_RAMP[aura], eliteCap: true });
   if (enemy.alive) {
     stagger(run, combat, enemy);
     enemy[aura] = 0;
@@ -633,6 +653,7 @@ function payoffAura(run, combat, enemy, aura, multiple) {
 
 /** Play the hand card at `handIndex`, targeting `targetIndex` (or null). */
 export function playCard(run, combat, handIndex, targetIndex) {
+  if (combat.result) return { ok: false, reason: 'combat over' };
   const inst = combat.piles.hand[handIndex];
   if (!inst) return { ok: false, reason: 'no card' };
   const card = cardStats(inst);
@@ -657,7 +678,7 @@ export function playCard(run, combat, handIndex, targetIndex) {
   if (card.dmgPerBurnAll) {
     // Backdraft: every foe's Burn goes up at once.
     for (const e of aliveEnemies(combat)) {
-      if (e.burn > 0) detonate(run, combat, e, card.dmgPerBurnAll);
+      if (e.alive && e.burn > 0) detonate(run, combat, e, card.dmgPerBurnAll);
       if (combat.result) break;
     }
   } else if (card.dmgPerBurn && target) {
@@ -745,61 +766,65 @@ export function playCard(run, combat, handIndex, targetIndex) {
   }
   if (card.type === 'attack') combat.attacksThisTurn += 1;
 
-  // Kill refunds (Finisher).
-  if ((card.killEnergy || card.killDraw) && run.stats.kills > killsBefore) {
-    if (card.killEnergy) combat.energy = Math.min(9, combat.energy + card.killEnergy);
-    if (card.killDraw) drawCards(combat.piles, run.rng, card.killDraw, HAND_CAP);
-    floatText(combat, HERO_X, HERO_Y - 96, 'FINISHER!', '#8fe3d8', 22);
-    combat.log.push('Finisher! Energy and a card refunded.');
-  }
+  // Post-damage steps stop once combat is decided: no auras, refunds,
+  // or self effects resolve after a win/loss.
+  if (!combat.result) {
+    // Kill refunds (Finisher).
+    if ((card.killEnergy || card.killDraw) && run.stats.kills > killsBefore) {
+      if (card.killEnergy) combat.energy = Math.min(9, combat.energy + card.killEnergy);
+      if (card.killDraw) drawCards(combat.piles, run.rng, card.killDraw, HAND_CAP);
+      floatText(combat, HERO_X, HERO_Y - 96, 'FINISHER!', '#8fe3d8', 22);
+      combat.log.push('Finisher! Energy and a card refunded.');
+    }
 
-  // Auras (reactions trigger inside applyAura) and vulnerable.
-  if (card.burn && target && !card.all) applyBurn(run, combat, target, card.burn);
-  if (card.burnAll) for (const e of aliveEnemies(combat)) applyBurn(run, combat, e, card.burnAll);
-  if (card.burn && card.all) for (const e of aliveEnemies(combat)) applyBurn(run, combat, e, card.burn);
-  if (card.wet && target && !card.all) applyAura(run, combat, target, 'tide', card.wet);
-  if (card.wetAll) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'tide', card.wetAll);
-  if (card.wet && card.all) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'tide', card.wet);
-  if (card.shock && target && !card.all) applyAura(run, combat, target, 'volt', card.shock);
-  if (card.shockAll) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'volt', card.shockAll);
-  if (card.shock && card.all) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'volt', card.shock);
-  if (card.vuln && target) {
-    target.vuln += card.vuln;
-    floatText(combat, target.x, target.y - 100, 'VULNERABLE', '#c98ae8', 18);
+    // Auras (reactions trigger inside applyAura) and vulnerable.
+    if (card.burn && target && !card.all) applyBurn(run, combat, target, card.burn);
+    if (card.burnAll) for (const e of aliveEnemies(combat)) applyBurn(run, combat, e, card.burnAll);
+    if (card.burn && card.all) for (const e of aliveEnemies(combat)) applyBurn(run, combat, e, card.burn);
+    if (card.wet && target && !card.all) applyAura(run, combat, target, 'tide', card.wet);
+    if (card.wetAll) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'tide', card.wetAll);
+    if (card.wet && card.all) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'tide', card.wet);
+    if (card.shock && target && !card.all) applyAura(run, combat, target, 'volt', card.shock);
+    if (card.shockAll) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'volt', card.shockAll);
+    if (card.shock && card.all) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'volt', card.shock);
+    if (card.vuln && target) {
+      target.vuln += card.vuln;
+      floatText(combat, target.x, target.y - 100, 'VULNERABLE', '#c98ae8', 18);
+    }
+    // Block and self effects.
+    if (card.blockEqBurn) {
+      const total = combat.enemies.reduce((s, e) => s + (e.alive ? e.burn : 0), 0);
+      addBlock(run, combat, total);
+      floatText(combat, HERO_X, HERO_Y - 96, `+${total} Block`, '#7fa8c9', 20);
+    }
+    if (card.block) {
+      addBlock(run, combat, card.block);
+      floatText(combat, HERO_X, HERO_Y - 96, `+${card.block} Block`, '#7fa8c9', 20);
+    }
+    if (card.thorns) {
+      combat.thorns += card.thorns;
+      combat.fxQueue.push({ kind: 'motes', x: HERO_X, y: HERO_Y, ramp: 'heal', count: 14 });
+      floatText(combat, HERO_X, HERO_Y - 96, `+${card.thorns} Thorns`, '#7fc97f', 20);
+    }
+    if (card.strength) {
+      combat.strength += card.strength;
+      floatText(combat, HERO_X, HERO_Y - 96, `+${card.strength} Strength`, '#e8b13c', 20);
+    }
+    if (card.heal) {
+      run.hp = Math.min(run.maxHp, run.hp + card.heal);
+      floatText(combat, HERO_X, HERO_Y - 96, `+${card.heal}`, '#7fc97f', 22);
+      combat.fxQueue.push({ kind: 'heal', x: HERO_X, y: HERO_Y });
+    }
+    if (card.power) {
+      combat.powers[card.power] = true;
+      combat.log.push(`Power gained: ${POWERS[card.power].name}.`);
+      combat.fxQueue.push({ kind: 'ring', x: HERO_X, y: HERO_Y + 70, ramp: familyRamp, flat: true });
+      combat.fxQueue.push({ kind: 'motes', x: HERO_X, y: HERO_Y, ramp: familyRamp, count: 26 });
+      floatText(combat, HERO_X, HERO_Y - 110, POWERS[card.power].name.toUpperCase(), '#e8c85a', 21);
+    }
+    if (card.draw) drawCards(combat.piles, run.rng, card.draw, HAND_CAP);
+    if (card.energy) combat.energy = Math.min(9, combat.energy + card.energy);
   }
-  // Block and self effects.
-  if (card.blockEqBurn) {
-    const total = combat.enemies.reduce((s, e) => s + (e.alive ? e.burn : 0), 0);
-    addBlock(run, combat, total);
-    floatText(combat, HERO_X, HERO_Y - 96, `+${total} Block`, '#7fa8c9', 20);
-  }
-  if (card.block) {
-    addBlock(run, combat, card.block);
-    floatText(combat, HERO_X, HERO_Y - 96, `+${card.block} Block`, '#7fa8c9', 20);
-  }
-  if (card.thorns) {
-    combat.thorns += card.thorns;
-    combat.fxQueue.push({ kind: 'motes', x: HERO_X, y: HERO_Y, ramp: 'heal', count: 14 });
-    floatText(combat, HERO_X, HERO_Y - 96, `+${card.thorns} Thorns`, '#7fc97f', 20);
-  }
-  if (card.strength) {
-    combat.strength += card.strength;
-    floatText(combat, HERO_X, HERO_Y - 96, `+${card.strength} Strength`, '#e8b13c', 20);
-  }
-  if (card.heal) {
-    run.hp = Math.min(run.maxHp, run.hp + card.heal);
-    floatText(combat, HERO_X, HERO_Y - 96, `+${card.heal}`, '#7fc97f', 22);
-    combat.fxQueue.push({ kind: 'heal', x: HERO_X, y: HERO_Y });
-  }
-  if (card.power) {
-    combat.powers[card.power] = true;
-    combat.log.push(`Power gained: ${POWERS[card.power].name}.`);
-    combat.fxQueue.push({ kind: 'ring', x: HERO_X, y: HERO_Y + 70, ramp: familyRamp, flat: true });
-    combat.fxQueue.push({ kind: 'motes', x: HERO_X, y: HERO_Y, ramp: familyRamp, count: 26 });
-    floatText(combat, HERO_X, HERO_Y - 110, POWERS[card.power].name.toUpperCase(), '#e8c85a', 21);
-  }
-  if (card.draw) drawCards(combat.piles, run.rng, card.draw, HAND_CAP);
-  if (card.energy) combat.energy = Math.min(9, combat.energy + card.energy);
   return { ok: true };
 }
 
@@ -872,6 +897,7 @@ export function endTurn(run, combat) {
 }
 
 function enemyAct(run, combat, enemy) {
+  if (!enemy.alive || combat.result) return;
   enemy.lunge = 1;
   // A telegraphed big attack lands now.
   if (enemy.telegraph) {
@@ -887,6 +913,8 @@ function enemyAct(run, combat, enemy) {
   switch (move.kind) {
     case 'attack': {
       for (let h = 0; h < (move.hits || 1); h += 1) {
+        // Thorns may have killed the attacker mid-flurry: dead foes stop.
+        if (!enemy.alive || combat.result) return;
         combat.fxQueue.push({ kind: 'slash', x: HERO_X, y: HERO_Y, ramp: 'blood' });
         dealDamageToPlayer(run, combat, move.dmg + enemy.strength + (enemy.dmgBonus || 0), enemy);
         if (combat.result) return;
@@ -1013,13 +1041,14 @@ export function incomingDamage(combat) {
 /** Predicted detonation for a card with dmgPerBurn against `target`. */
 export function detonatePreview(combat, card, target) {
   if (!card.dmgPerBurn || !target) return null;
+  const dmg = cappedDamage(target, target.burn * card.dmgPerBurn, true);
   return {
     target,
     burn: target.burn,
-    dmg: (target.elite || target.boss)
-      ? Math.min(target.burn * card.dmgPerBurn, Math.floor(target.maxHp * 0.7))
-      : target.burn * card.dmgPerBurn,
-    stagger: intentLabel(target).kind === 'big',
+    dmg,
+    hpDmg: Math.max(0, dmg - (target.block || 0)),
+    block: target.block || 0,
+    stagger: target.burn > 0 && intentLabel(target).kind === 'big',
   };
 }
 
@@ -1030,10 +1059,14 @@ export function detonatePreview(combat, card, target) {
 export function reactionPreview(run, combat, card, target) {
   if (!target || !target.alive) return null;
   if (card.dmgPerWet) {
-    return { name: 'MAELSTROM', text: `🌊 Maelstrom: ${target.wet} Wet → ${target.wet * card.dmgPerWet} damage, clears Wet${intentLabel(target).kind === 'big' ? ' — and STAGGERS its charging attack!' : ''}. Click an enemy.` };
+    const dmg = cappedDamage(target, target.wet * card.dmgPerWet, true);
+    const past = target.block > 0 ? ` (${Math.max(0, dmg - target.block)} past Block)` : '';
+    return { name: 'MAELSTROM', text: `🌊 Maelstrom: ${target.wet} Wet → ${dmg} damage${past}, clears Wet${target.wet > 0 && intentLabel(target).kind === 'big' ? ' — and STAGGERS its charging attack!' : ''}. Click an enemy.` };
   }
   if (card.dmgPerShock) {
-    return { name: 'TEMPEST', text: `🌩 Tempest: ${target.shock} Shock → ${target.shock * card.dmgPerShock} damage, clears Shock${intentLabel(target).kind === 'big' ? ' — and STAGGERS its charging attack!' : ''}. Click an enemy.` };
+    const dmg = cappedDamage(target, target.shock * card.dmgPerShock, true);
+    const past = target.block > 0 ? ` (${Math.max(0, dmg - target.block)} past Block)` : '';
+    return { name: 'TEMPEST', text: `🌩 Tempest: ${target.shock} Shock → ${dmg} damage${past}, clears Shock${target.shock > 0 && intentLabel(target).kind === 'big' ? ' — and STAGGERS its charging attack!' : ''}. Click an enemy.` };
   }
   const applied = card.burn || card.burnOnHit ? ['ember', card.burn || card.burnOnHit]
     : card.wet ? ['tide', card.wet]
@@ -1050,8 +1083,10 @@ export function reactionPreview(run, combat, card, target) {
         return { name: 'OVERLOAD', text: `💥 OVERLOAD! Explodes for ${dmg} damage to ALL enemies and staggers charging foes. Click an enemy.` };
       }
       if (pair === 'burn+wet') {
-        const dmg = Math.round((15 + 12 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1) * chainBonus(combat));
-        return { name: 'VAPORIZE', text: `♨ VAPORIZE! ${dmg} steam damage to ${target.name}. Click an enemy.` };
+        const raw = Math.round((15 + 12 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1) * chainBonus(combat));
+        const dmg = cappedDamage(target, raw, true);
+        const past = target.block > 0 ? ` (${Math.max(0, dmg - target.block)} past Block)` : '';
+        return { name: 'VAPORIZE', text: `♨ VAPORIZE! ${dmg} steam damage${past} to ${target.name}. Click an enemy.` };
       }
       return { name: 'ELECTRO-CHARGED', text: `⚡ ELECTRO-CHARGED! ${Math.round((5 + 4 * n) * chainBonus(combat))} damage chains through every Wet foe. Click an enemy.` };
     }

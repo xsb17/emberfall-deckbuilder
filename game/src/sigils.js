@@ -44,6 +44,18 @@ export function hasSigil(run, id) {
   return (run.sigils || []).includes(id);
 }
 
+/**
+ * What Starforge would gain on a card: flat damage, or a payoff
+ * multiplier (Burnout/Maelstrom/Tempest/Shatter double theirs too).
+ * Zero means starring it would do nothing — never pick those.
+ */
+function starforgeGain(inst) {
+  const c = cardStats(inst);
+  return (c.dmg || 0) + (c.dmgPerBurn || 0) + (c.dmgPerBurnAll || 0)
+    + (c.dmgPerWet || 0) + (c.dmgPerShock || 0)
+    + (c.dmgEqBlock ? (c.dmgEqBlockMult || 1) : 0);
+}
+
 /** Keeper level: starts at 1, +1 per sigil taken. */
 export function keeperLevel(run) {
   return 1 + (run.sigils ? run.sigils.length : 0);
@@ -57,7 +69,9 @@ export function keeperLevel(run) {
 export function rollSigils(rng, run) {
   const owned = run.sigils || [];
   let pool = SIGIL_LIST.filter((s) => !owned.includes(s.id));
-  if (run.deck.every((c) => c.star)) pool = pool.filter((s) => s.id !== 'starforge');
+  if (!run.deck.some((c) => !c.star && starforgeGain(c) > 0)) {
+    pool = pool.filter((s) => s.id !== 'starforge');
+  }
   const picks = rng.shuffle(pool.slice()).slice(0, 3);
   while (picks.length < 3) picks.push(SIGILS.kindled);
   return picks.map((s) => s.id);
@@ -77,13 +91,13 @@ export function applySigil(run, id) {
     return 'Kindled Sigil: +1 Strength every combat, +10 max HP.';
   }
   if (id === 'starforge') {
-    const plain = run.deck.filter((c) => !c.star);
+    const plain = run.deck.filter((c) => !c.star && starforgeGain(c) > 0);
     if (plain.length === 0) return 'Starforge Sigil: every card already shines.';
     // Highest cost first; ties go to the hardest hitter.
     const card = plain.slice().sort((a, b) => {
       const sa = cardStats(a);
       const sb = cardStats(b);
-      return (sb.cost - sa.cost) || ((sb.dmg || 0) - (sa.dmg || 0));
+      return (sb.cost - sa.cost) || (starforgeGain(b) - starforgeGain(a));
     })[0];
     card.star = true;
     return `Starforge Sigil: ${cardStats(card).name} is star-forged — damage doubled!`;

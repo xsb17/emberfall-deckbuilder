@@ -13,7 +13,14 @@ export function toggleMute() {
 }
 
 function ensureCtx() {
-  if (ctx) return ctx;
+  if (ctx) {
+    // Browsers suspend the context until a gesture (and on tab switch);
+    // resume on every use so sounds never silently die.
+    if (ctx.state === 'suspended' && ctx.resume) {
+      try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch { /* decoration */ }
+    }
+    return ctx;
+  }
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     ctx = new AC();

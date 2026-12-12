@@ -55,12 +55,12 @@ export const CARDS = {
   // ---- Gale: flurry, draw, energy chains ----
   quick_cut: { id: 'quick_cut', name: 'Quick Cut', cost: 0, type: 'attack', family: 'gale', dmg: 6, text: 'Deal 6 damage.', up: { dmg: 4 } },
   gust: { id: 'gust', name: 'Gust', cost: 1, type: 'attack', family: 'gale', dmg: 11, splash: 0.65, draw: 1, text: 'Deal 11 damage. Draw 1 card. Splash 65%.', up: { dmg: 6 } },
-  tailwind: { id: 'tailwind', name: 'Tailwind', cost: 1, type: 'skill', family: 'gale', energy: 2, text: 'Gain 2 Energy.', up: { energy: 1 } },
+  tailwind: { id: 'tailwind', name: 'Tailwind', cost: 1, type: 'skill', family: 'gale', energy: 2, exhaust: true, text: 'Gain 2 Energy. Exhaust.', up: { energy: 1 } },
   twin_gale: { id: 'twin_gale', name: 'Twin Gale', cost: 1, type: 'attack', family: 'gale', dmg: 6, hits: 3, text: 'Deal 6 damage 3 times.', up: { dmg: 2 } },
   flurry: { id: 'flurry', name: 'Flurry', cost: 1, type: 'attack', family: 'gale', dmg: 4, hits: 4, text: 'Deal 4 damage 4 times.', up: { dmg: 2 } },
   cinder_gale: { id: 'cinder_gale', name: 'Cinder Gale', cost: 1, type: 'attack', family: 'gale', dmg: 6, hits: 3, burnOnHit: 1, text: 'Deal 6 damage 3 times. Each hit applies 1 Burn.', up: { dmg: 2, burnOnHit: 1 } },
   expose: { id: 'expose', name: 'Expose', cost: 1, type: 'skill', family: 'gale', vuln: 2, text: 'Apply 2 Vulnerable.', up: { vuln: 1 } },
-  slipstream: { id: 'slipstream', name: 'Slipstream', cost: 0, type: 'skill', family: 'gale', draw: 2, text: 'Draw 2 cards.', up: { draw: 1 } },
+  slipstream: { id: 'slipstream', name: 'Slipstream', cost: 0, type: 'skill', family: 'gale', draw: 2, exhaust: true, text: 'Draw 2 cards. Exhaust.', up: { draw: 1 } },
   galeforce: { id: 'galeforce', name: 'Galeforce', cost: 2, type: 'attack', family: 'gale', dmg: 19, splash: 0.65, text: 'Deal 19 damage. Splash 65%.', up: { dmg: 8 } },
   razor_wind: { id: 'razor_wind', name: 'Razor Wind', cost: 2, type: 'attack', family: 'gale', dmg: 8, hits: 3, vuln: 1, text: 'Deal 8 damage 3 times. Apply 1 Vulnerable.', up: { dmg: 4 } },
   finisher: { id: 'finisher', name: 'Finisher', cost: 1, type: 'attack', family: 'gale', dmg: 15, splash: 0.65, killEnergy: 2, killDraw: 1, text: 'Deal 15 damage. If it kills, gain 2 Energy and draw 1 card. Splash 65%.', up: { dmg: 6 } },
@@ -75,7 +75,7 @@ export const CARDS = {
   fortify: { id: 'fortify', name: 'Fortify', cost: 1, type: 'skill', family: 'stone', block: 8, text: 'Gain 8 Block.', up: { block: 3 } },
   spiked_guard: { id: 'spiked_guard', name: 'Spiked Guard', cost: 1, type: 'skill', family: 'stone', block: 5, thorns: 2, text: 'Gain 5 Block and 2 Thorns.', up: { block: 3, thorns: 1 } },
   bramble_wall: { id: 'bramble_wall', name: 'Bramble Wall', cost: 1, type: 'skill', family: 'stone', block: 4, thorns: 3, text: 'Gain 4 Block and 3 Thorns.', up: { block: 2, thorns: 2 } },
-  shatter: { id: 'shatter', name: 'Shatter', cost: 2, type: 'attack', family: 'stone', dmgEqBlock: true, dmgEqBlockMult: 2, text: 'Deal damage equal to 2x your Block.', up: { cost: 1 } },
+  shatter: { id: 'shatter', name: 'Shatter', cost: 2, type: 'attack', family: 'stone', dmgEqBlock: true, dmgEqBlockMult: 2, consumeBlock: true, text: 'Deal damage equal to 2x your Block. Lose all Block.', up: { cost: 1 } },
   avalanche: { id: 'avalanche', name: 'Avalanche', cost: 2, type: 'attack', family: 'stone', dmgEqBlock: true, dmgEqBlockMult: 2, consumeBlock: true, all: true, text: 'Deal damage equal to 2x your Block to ALL enemies. Lose all Block.', up: { cost: 1 } },
   retaliate: { id: 'retaliate', name: 'Retaliate', cost: 1, type: 'attack', family: 'stone', dmg: 8, dmgEqThorns: 3, text: 'Deal 8 damage plus 3x your Thorns.', up: { dmg: 4, dmgEqThorns: 1 } },
   heavy_slam: { id: 'heavy_slam', name: 'Heavy Slam', cost: 2, type: 'attack', family: 'stone', dmg: 23, splash: 0.65, text: 'Deal 23 damage. Splash 65%.', up: { dmg: 8 } },
@@ -87,7 +87,7 @@ export const CARDS = {
   second_wind: { id: 'second_wind', name: 'Second Wind', cost: 1, type: 'skill', family: 'gale', heal: 6, text: 'Heal 6 HP.', up: { heal: 3 } },
 
   // ---- Tide: soak them Wet, then Vaporize or Maelstrom ----
-  tide_splash: { id: 'tide_splash', name: 'Tide Splash', cost: 1, type: 'attack', family: 'tide', dmg: 8, wet: 3, text: 'Deal 8 damage. Apply 3 Wet. Wet + Fire = Vaporize! Splash 65%.', up: { dmg: 4, wet: 2 } },
+  tide_splash: { id: 'tide_splash', name: 'Tide Splash', cost: 1, type: 'attack', family: 'tide', dmg: 8, splash: 0.65, wet: 3, text: 'Deal 8 damage. Apply 3 Wet. Wet + Fire = Vaporize! Splash 65%.', up: { dmg: 4, wet: 2 } },
   soaking_rain: { id: 'soaking_rain', name: 'Soaking Rain', cost: 1, type: 'skill', family: 'tide', wetAll: 2, text: 'Apply 2 Wet to ALL enemies.', up: { wetAll: 2 } },
   riptide: { id: 'riptide', name: 'Riptide', cost: 1, type: 'attack', family: 'tide', dmg: 15, splash: 0.65, wet: 2, text: 'Deal 15 damage. Apply 2 Wet. Splash 65%.', up: { dmg: 6, wet: 1 } },
   mist_veil: { id: 'mist_veil', name: 'Mist Veil', cost: 1, type: 'skill', family: 'tide', block: 7, wet: 2, text: 'Gain 7 Block. Apply 2 Wet to an enemy.', up: { block: 3, wet: 1 } },
@@ -98,7 +98,7 @@ export const CARDS = {
   spark_strike: { id: 'spark_strike', name: 'Spark Strike', cost: 1, type: 'attack', family: 'volt', dmg: 11, splash: 0.65, shock: 2, text: 'Deal 11 damage. Apply 2 Shock. Shock + Fire = Overload! Splash 65%.', up: { dmg: 4, shock: 2 } },
   static_field: { id: 'static_field', name: 'Static Field', cost: 1, type: 'skill', family: 'volt', shockAll: 2, text: 'Apply 2 Shock to ALL enemies.', up: { shockAll: 2 } },
   arc_lash: { id: 'arc_lash', name: 'Arc Lash', cost: 1, type: 'attack', family: 'volt', dmg: 6, hits: 3, shockOnHit: 1, text: 'Deal 6 damage 3 times. Each hit applies 1 Shock.', up: { dmg: 2, shockOnHit: 1 } },
-  overcharge: { id: 'overcharge', name: 'Overcharge', cost: 0, type: 'skill', family: 'volt', shock: 3, draw: 1, text: 'Apply 3 Shock. Draw 1 card.', up: { shock: 2 } },
+  overcharge: { id: 'overcharge', name: 'Overcharge', cost: 0, type: 'skill', family: 'volt', shock: 3, draw: 1, exhaust: true, text: 'Apply 3 Shock. Draw 1 card. Exhaust.', up: { shock: 2 } },
   thunderclap: { id: 'thunderclap', name: 'Thunderclap', cost: 2, type: 'attack', family: 'volt', dmg: 21, splash: 0.65, shock: 3, text: 'Deal 21 damage. Apply 3 Shock. Splash 65%.', up: { dmg: 8, shock: 1 } },
   tempest: { id: 'tempest', name: 'Tempest', cost: 1, type: 'attack', family: 'volt', dmgPerShock: 7, clearShock: true, text: 'Deal 7x the target\'s Shock. Clear its Shock. Staggers a charging foe.', up: { dmgPerShock: 2 } },
 };
@@ -121,6 +121,53 @@ export function makeCard(id, upgraded = false, star = false) {
   return { id, upgraded, star };
 }
 
+/**
+ * Card text generated from effective stats, so upgraded/starred cards
+ * always show the numbers they actually deal (Burnout+ reads 6x, not 4x).
+ */
+function cardText(c) {
+  const parts = [];
+  if (c.dmgPerBurn) parts.push(`Detonate: deal ${c.dmgPerBurn}x the target's Burn. Clear its Burn. Staggers a charging foe.`);
+  else if (c.dmgPerBurnAll) parts.push(`Detonate ALL enemies: each takes ${c.dmgPerBurnAll}x its Burn. Clear all Burn.`);
+  else if (c.dmgPerWet) parts.push(`Deal ${c.dmgPerWet}x the target's Wet. Clear its Wet. Staggers a charging foe.`);
+  else if (c.dmgPerShock) parts.push(`Deal ${c.dmgPerShock}x the target's Shock. Clear its Shock. Staggers a charging foe.`);
+  else if (c.dmgEqBlock) {
+    parts.push(`Deal damage equal to ${c.dmgEqBlockMult || 1}x your Block${c.all ? ' to ALL enemies' : ''}.`);
+    if (c.consumeBlock) parts.push('Lose all Block.');
+  } else if (c.dmg) {
+    let line = `Deal ${c.dmg} damage`;
+    if (c.dmgEqThorns) line += ` plus ${c.dmgEqThorns}x your Thorns`;
+    if ((c.hits || 1) > 1) line += ` ${c.hits} times`;
+    if (c.all) line += ' to ALL enemies';
+    parts.push(`${line}.`);
+  }
+  if (c.burnOnHit) parts.push(`Each hit applies ${c.burnOnHit} Burn.`);
+  if (c.shockOnHit) parts.push(`Each hit applies ${c.shockOnHit} Shock.`);
+  if (c.burn) parts.push(`Apply ${c.burn} Burn${c.all ? ' to ALL enemies' : ''}.`);
+  if (c.burnAll) parts.push(`Apply ${c.burnAll} Burn to ALL enemies.`);
+  if (c.wet) parts.push(`Apply ${c.wet} Wet${c.all ? ' to ALL enemies' : ''}.`);
+  if (c.wetAll) parts.push(`Apply ${c.wetAll} Wet to ALL enemies.`);
+  if (c.shock) parts.push(`Apply ${c.shock} Shock${c.all ? ' to ALL enemies' : ''}.`);
+  if (c.shockAll) parts.push(`Apply ${c.shockAll} Shock to ALL enemies.`);
+  if (c.vuln) parts.push(`Apply ${c.vuln} Vulnerable.`);
+  if (c.blockEqBurn) parts.push('Gain Block equal to total Burn on all enemies.');
+  if (c.block) parts.push(`Gain ${c.block} Block.`);
+  if (c.thorns) parts.push(`Gain ${c.thorns} Thorns.`);
+  if (c.strength) parts.push(`Gain ${c.strength} Strength.`);
+  if (c.heal) parts.push(`Heal ${c.heal} HP.`);
+  if (c.killEnergy || c.killDraw) {
+    const bits = [];
+    if (c.killEnergy) bits.push(`gain ${c.killEnergy} Energy`);
+    if (c.killDraw) bits.push(`draw ${c.killDraw} card`);
+    parts.push(`If it kills, ${bits.join(' and ')}.`);
+  }
+  if (c.draw) parts.push(`Draw ${c.draw} card${c.draw > 1 ? 's' : ''}.`);
+  if (c.energy) parts.push(`Gain ${c.energy} Energy.`);
+  if (c.splash) parts.push(`Splash ${Math.round(c.splash * 100)}%.`);
+  if (c.exhaust) parts.push('Exhaust.');
+  return parts.join(' ');
+}
+
 /** Effective stats of a card instance, with its upgrade applied. */
 export function cardStats(inst) {
   const def = CARDS[inst.id];
@@ -132,9 +179,20 @@ export function cardStats(inst) {
     }
   }
   // Starforge Sigil: a starred card's damage is doubled, gold-rimmed.
+  // Payoff multipliers double too, so starring Burnout/Maelstrom is
+  // never a zero-gain pick.
   if (inst.star) {
     if (out.dmg) out.dmg *= 2;
-    out.text = `${def.text} ★ Star-forged: damage doubled.`;
+    if (out.dmgPerBurn) out.dmgPerBurn *= 2;
+    if (out.dmgPerBurnAll) out.dmgPerBurnAll *= 2;
+    if (out.dmgPerWet) out.dmgPerWet *= 2;
+    if (out.dmgPerShock) out.dmgPerShock *= 2;
+    if (out.dmgEqBlock) out.dmgEqBlockMult = (out.dmgEqBlockMult || 1) * 2;
+  }
+  if (inst.upgraded || inst.star) {
+    // Powers keep their authored text (only cost changes on upgrade).
+    out.text = def.power ? def.text : cardText(out);
+    if (inst.star) out.text = `${out.text} ★ Star-forged.`;
   }
   out.name = def.name + (inst.upgraded ? '+' : '') + (inst.star ? '★' : '');
   return out;

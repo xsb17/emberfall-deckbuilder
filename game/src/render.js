@@ -225,15 +225,24 @@ export function createRenderer(canvas) {
       maxLife = 1.9;
     }
     // Negative age = delayed layer (secondary blasts ripple outward).
-    if (inst) pixelfxLive.push({ inst, age: -(item.delay || 0), maxLife });
+    if (inst) {
+      // Hard cap: drop the oldest effects so a chain storm can never
+      // pile up unbounded live instances.
+      while (pixelfxLive.length >= 24) pixelfxLive.shift();
+      pixelfxLive.push({ inst, age: -(item.delay || 0), maxLife });
+    }
   }
 
-  function updatePixelfx(dt) {
+  function updatePixelfx(rawDt) {
+    const dt = Math.min(0.05, Math.max(0, rawDt)); // clamp tab-switch jumps
     for (let i = pixelfxLive.length - 1; i >= 0; i -= 1) {
       const live = pixelfxLive[i];
       try {
         live.age += dt;
         if (live.age < 0) continue;
+        // Hard回收: force-remove past maxLife + grace even if the
+        // effect never reports done().
+        if (live.age > live.maxLife + 0.5) { pixelfxLive.splice(i, 1); continue; }
         live.inst.update(dt);
         if (live.age > live.maxLife) live.inst.stop();
         if (live.inst.done()) pixelfxLive.splice(i, 1);
@@ -867,7 +876,7 @@ export function createRenderer(canvas) {
     return { x, y: cy, w, h };
   }
 
-  function drawEnemyUI(e, hovered, t) {
+  function drawEnemyUI(e, hovered, t, foeCount = 3) {
     const r = ENEMY_R * (e.boss ? 1.32 : e.elite ? 1.16 : 1);
     const intent = intentLabel(e);
     const ix = e.x;
@@ -936,12 +945,25 @@ export function createRenderer(canvas) {
     const auras = ['burn', 'wet', 'shock'].filter((a) => e[a] > 0);
     if (auras.length > 0) {
       const by = nameY + (bits.length > 0 ? 86 : 62);
-      // Badge width follows the label, so SHOCK 12 never spills its pill.
-      ctx.font = "bold 16px Georgia, 'Times New Roman', serif";
-      const widths = auras.map((aura) => Math.max(96,
+      // Badge width follows the label, so SHOCK 12 never spills its pill;
+      // the whole row shrinks to fit the foe spacing (175px at five
+      // foes, 195px at four) and clamps inside the 1280 frame.
+      const spacing = foeCount >= 5 ? 175 : foeCount === 4 ? 195 : 320;
+      const maxTotal = Math.min(320, spacing - 8);
+      let badgeSize = 16;
+      ctx.font = `bold ${badgeSize}px Georgia, 'Times New Roman', serif`;
+      let widths = auras.map((aura) => Math.max(96,
         ctx.measureText(`${AURAS[aura].glyph} ${AURAS[aura].label} ${e[aura]}`).width + 30));
-      const totalW = widths.reduce((sum, w) => sum + w, 0) + (auras.length - 1) * 8;
-      let bx = e.x - totalW / 2;
+      let gap = 8;
+      let totalW = widths.reduce((sum, w) => sum + w, 0) + (auras.length - 1) * gap;
+      if (totalW > maxTotal) {
+        const k = maxTotal / totalW;
+        badgeSize = Math.max(10.5, badgeSize * k);
+        widths = widths.map((w) => w * k);
+        gap *= k;
+        totalW = maxTotal;
+      }
+      let bx = Math.max(4, Math.min(1280 - totalW - 4, e.x - totalW / 2));
       auras.forEach((aura, i) => {
         const def = AURAS[aura];
         const badgeW = widths[i];
@@ -956,8 +978,8 @@ export function createRenderer(canvas) {
         ctx.lineWidth = 2.2;
         rr(ctx, bx, by - 18, badgeW, 36, 11);
         ctx.stroke();
-        text(ctx, `${def.glyph} ${def.label} ${e[aura]}`, bx + badgeW / 2, by + 1, 16, def.color, 'center', 'bold');
-        bx += badgeW + 8;
+        text(ctx, `${def.glyph} ${def.label} ${e[aura]}`, bx + badgeW / 2, by + 1, badgeSize, def.color, 'center', 'bold');
+        bx += badgeW + gap;
       });
     }
   }
@@ -1060,13 +1082,21 @@ export function createRenderer(canvas) {
       ctx.lineWidth = 1.2;
       rr(ctx, 18, 116, 330, 22 + logs.length * 19, 9);
       ctx.stroke();
-      logs.forEach((line, i) => text(ctx, line, 30, 134 + i * 19, 13, PALETTE.inkDim, 'left'));
+      logs.forEach((line, i) => {
+        // Shrink long lines into the log box so text never spills under
+        // the CHAIN popup or foe floats.
+        let size = 13;
+        ctx.font = `${size}px Georgia, 'Times New Roman', serif`;
+        const w = ctx.measureText(line).width;
+        if (w > 306) size = Math.max(9.5, size * 306 / w);
+        text(ctx, line, 30, 134 + i * 19, size, PALETTE.inkDim, 'left');
+      });
     }
     for (const e of combat.enemies) {
       if (!e.alive) continue;
       const hovered = game.hoverZone && game.hoverZone.action === 'enemy'
         && game.hoverZone.data === combat.enemies.indexOf(e);
-      drawEnemyUI(e, hovered, t);
+      drawEnemyUI(e, hovered, t, aliveEnemies(combat).length);
       const r = ENEMY_R * (e.boss ? 1.32 : e.elite ? 1.16 : 1);
       // Zone width caps at the five-foe spacing so clicks never land
       // on a neighbour (zoneAt takes the last zone pushed).
@@ -1098,8 +1128,8 @@ export function createRenderer(canvas) {
     text(ctx, `/${combat.energyMax} ENERGY`, 92, 632, 10.5, PALETTE.ink, 'center', 'bold');
     drawPile(24, 482, combat.piles.draw.length, 'DRAW', 'pile-draw');
     drawPile(1190, 482, combat.piles.discard.length, 'DISCARD', 'pile-discard');
-    fitPill(ctx, 1223, 584, `Exhaust ${combat.piles.exhaust.length}`,
-      { size: 12.5, color: PALETTE.inkDim, maxW: 110 });
+    fitPill(ctx, 1216, 584, `Exhaust ${combat.piles.exhaust.length}`,
+      { size: 12.5, color: PALETTE.inkDim, maxW: 118 });
     button(1082, 632, 174, 52, 'End Turn  [E]', 'end-turn', null,
       { disabled: !!combat.result, accent: PALETTE.ember, size: 19 });
     // Hand.
@@ -1636,10 +1666,22 @@ export function createRenderer(canvas) {
 
   function drawDeckGrid(game, action) {
     const run = game.run;
-    const perRow = 7;
-    const w = 140;
-    const h = 181;
-    const gap = 14;
+    // Every deck card is shown and clickable, however large the deck:
+    // cards shrink to fit the grid area instead of falling off-screen
+    // (the old fixed 7x2 grid hid every card past the 14th).
+    const n = Math.max(1, run.deck.length);
+    const areaW = 1080;
+    const areaH = 452; // y 176..628, above the Back button
+    const perRow = Math.min(9, Math.max(4, Math.ceil(Math.sqrt(n * 1.9))));
+    const rows = Math.ceil(n / perRow);
+    const gap = 10;
+    let w = Math.min(140, (areaW - (perRow - 1) * gap) / perRow);
+    let h = w * 181 / 140;
+    if (rows * h + (rows - 1) * gap > areaH) {
+      const k = areaH / (rows * h + (rows - 1) * gap);
+      w *= k;
+      h *= k;
+    }
     const totalW = perRow * (w + gap) - gap;
     const startX = 640 - totalW / 2;
     run.deck.forEach((inst, i) => {
@@ -1647,7 +1689,6 @@ export function createRenderer(canvas) {
       const col = i % perRow;
       const x = startX + col * (w + gap);
       const y = 176 + row * (h + gap);
-      if (y + h > 628) return;
       const hovered = game.hoverZone && game.hoverZone.action === action && game.hoverZone.data === i;
       const rect = drawCard(x, y, inst, { w, h, hovered });
       zones.push({ x: rect.x, y: rect.y, w: rect.w, h: rect.h, action, data: i });
