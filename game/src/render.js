@@ -10,7 +10,7 @@ import {
   W, H, PALETTE, FAMILY, AURAS, CARD_W, CARD_H, HAND_Y, HAND_SPACING, ENEMY_R,
   HERO_X, HERO_FEET_Y, HERO_Y,
 } from './config.js';
-import { cardStats, CARD_LIST } from './cards.js';
+import { cardStats, CARD_LIST, PAYOFF_IDS } from './cards.js';
 import { relicDef, RELIC_LIST } from './relics.js';
 import { intentLabel, aliveEnemies, detonatePreview, reactionPreview, POWERS } from './combat.js';
 import { NODE_LABELS, NODE_GLYPHS, availableNodes, TOTAL_ROOMS } from './map.js';
@@ -117,6 +117,18 @@ function pill(ctx, x, y, label, opts = {}) {
   ctx.stroke();
   text(ctx, label, x + w / 2, y + (size + 16) / 2 + 1, size, opts.color || PALETTE.ink, 'center', 'bold');
   return w;
+}
+
+/** A pill centred on cx whose font shrinks so the label always fits maxW. */
+function fitPill(ctx, cx, y, label, opts = {}) {
+  const base = opts.size || 15;
+  const maxW = opts.maxW || 1120;
+  ctx.font = `bold ${base}px Georgia, 'Times New Roman', serif`;
+  const textW = ctx.measureText(label).width;
+  const size = textW + 34 > maxW ? Math.max(11, base * (maxW - 34) / textW) : base;
+  ctx.font = `bold ${size}px Georgia, 'Times New Roman', serif`;
+  const w = ctx.measureText(label).width + 34;
+  return pill(ctx, cx - w / 2, y, label, { ...opts, size });
 }
 
 const FAMILY_GLYPH = { ember: '🔥', gale: '🍃', stone: '🗿', tide: '💧', volt: '⚡' };
@@ -528,6 +540,128 @@ export function createRenderer(canvas) {
     button(1120, 11, 140, 38, isMuted() ? '🔇 Muted' : '🔊 Sound', 'mute', null, { size: 14 });
   }
 
+  /**
+   * Each family's art-window backdrop is a different code-drawn silhouette,
+   * so the five families read apart at a glance, not just by colour:
+   * Ember a volcano, Gale wind swirls, Stone a blocky mesa-fortress,
+   * Tide layered waves, Volt a storm cloud with rain and lightning.
+   * Drawn clipped inside the art window, behind the pixel icon.
+   */
+  function drawFamilyBackdrop(ax, ay, aw, ah, family, s) {
+    const fam = FAMILY[family];
+    const base = ay + ah;
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = fam.color;
+    text(ctx, FAMILY_GLYPH[family], ax + aw * 0.8, ay + ah * 0.42, 54 * s, fam.bright, 'center');
+    ctx.restore();
+    ctx.fillStyle = 'rgba(10,6,4,0.78)';
+    ctx.strokeStyle = 'rgba(10,6,4,0.78)';
+    if (family === 'ember') {
+      // Volcano cone with a crater notch and lava seams.
+      ctx.beginPath();
+      ctx.moveTo(ax, base);
+      ctx.lineTo(ax + aw * 0.38, ay + ah * 0.3);
+      ctx.lineTo(ax + aw * 0.46, ay + ah * 0.38);
+      ctx.lineTo(ax + aw * 0.56, ay + ah * 0.38);
+      ctx.lineTo(ax + aw * 0.64, ay + ah * 0.3);
+      ctx.lineTo(ax + aw, base);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = fam.bright;
+      ctx.lineWidth = 2.4 * s;
+      ctx.beginPath();
+      ctx.moveTo(ax + aw * 0.51, ay + ah * 0.4);
+      ctx.lineTo(ax + aw * 0.45, ay + ah * 0.62);
+      ctx.lineTo(ax + aw * 0.54, ay + ah * 0.82);
+      ctx.moveTo(ax + aw * 0.51, ay + ah * 0.4);
+      ctx.lineTo(ax + aw * 0.62, ay + ah * 0.66);
+      ctx.stroke();
+    } else if (family === 'gale') {
+      // Wind swirls: sweeping arcs with curled ends over low dunes.
+      ctx.lineWidth = 3.4 * s;
+      ctx.strokeStyle = fam.bright;
+      for (let i = 0; i < 3; i += 1) {
+        const yy = ay + ah * (0.3 + i * 0.2);
+        ctx.beginPath();
+        ctx.moveTo(ax + aw * 0.06, yy);
+        ctx.quadraticCurveTo(ax + aw * 0.55, yy - ah * 0.16, ax + aw * 0.82, yy);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ax + aw * 0.86, yy - ah * 0.05, ah * 0.09, Math.PI * 0.9, Math.PI * 2.4);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(10,6,4,0.78)';
+      ctx.beginPath();
+      ctx.moveTo(ax, base);
+      ctx.quadraticCurveTo(ax + aw * 0.3, ay + ah * 0.78, ax + aw * 0.55, base);
+      ctx.quadraticCurveTo(ax + aw * 0.8, ay + ah * 0.84, ax + aw, base);
+      ctx.closePath();
+      ctx.fill();
+    } else if (family === 'stone') {
+      // Blocky mesa-fortress: stepped towers with battlements.
+      const tower = (tx, tw, th) => {
+        ctx.fillRect(tx, base - th, tw, th);
+        for (let bx = tx; bx < tx + tw; bx += tw / 3) {
+          ctx.fillRect(bx, base - th - 5 * s, tw / 5, 5 * s);
+        }
+      };
+      tower(ax + aw * 0.04, aw * 0.3, ah * 0.52);
+      tower(ax + aw * 0.38, aw * 0.34, ah * 0.72);
+      tower(ax + aw * 0.74, aw * 0.24, ah * 0.44);
+      ctx.fillStyle = fam.bright;
+      ctx.fillRect(ax + aw * 0.52, ay + ah * 0.42, 4 * s, 6 * s);
+      ctx.fillRect(ax + aw * 0.16, ay + ah * 0.58, 4 * s, 6 * s);
+    } else if (family === 'tide') {
+      // Layered waves: three sine crests, foam dots on the top one.
+      for (let layer = 0; layer < 3; layer += 1) {
+        const yy = ay + ah * (0.52 + layer * 0.17);
+        ctx.fillStyle = layer === 0 ? fam.color : 'rgba(10,6,4,0.78)';
+        ctx.globalAlpha = layer === 0 ? 0.55 : 1;
+        ctx.beginPath();
+        ctx.moveTo(ax, base);
+        for (let px = 0; px <= aw; px += 4) {
+          ctx.lineTo(ax + px, yy + Math.sin((px / aw) * Math.PI * 3 + layer * 1.4) * ah * 0.07);
+        }
+        ctx.lineTo(ax + aw, base);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = fam.bright;
+      for (let i = 0; i < 6; i += 1) {
+        ctx.beginPath();
+        ctx.arc(ax + aw * (0.1 + i * 0.16), ay + ah * 0.46, 2.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (family === 'volt') {
+      // Storm cloud bank with slanted rain and a forked bolt.
+      ctx.beginPath();
+      ctx.arc(ax + aw * 0.3, ay + ah * 0.34, ah * 0.24, 0, Math.PI * 2);
+      ctx.arc(ax + aw * 0.52, ay + ah * 0.28, ah * 0.3, 0, Math.PI * 2);
+      ctx.arc(ax + aw * 0.74, ay + ah * 0.36, ah * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(ax + aw * 0.12, ay + ah * 0.34, aw * 0.76, ah * 0.2);
+      ctx.strokeStyle = fam.bright;
+      ctx.lineWidth = 1.8 * s;
+      for (let i = 0; i < 7; i += 1) {
+        const rx = ax + aw * (0.14 + i * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(rx, ay + ah * 0.62);
+        ctx.lineTo(rx - aw * 0.04, ay + ah * 0.8);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#ffe9a8';
+      ctx.lineWidth = 3 * s;
+      ctx.beginPath();
+      ctx.moveTo(ax + aw * 0.56, ay + ah * 0.5);
+      ctx.lineTo(ax + aw * 0.46, ay + ah * 0.74);
+      ctx.lineTo(ax + aw * 0.55, ay + ah * 0.74);
+      ctx.lineTo(ax + aw * 0.44, ay + ah * 0.98);
+      ctx.stroke();
+    }
+  }
+
   function drawCard(x, y, inst, opts = {}) {
     const card = cardStats(inst);
     const fam = FAMILY[card.family];
@@ -589,15 +723,7 @@ export function createRenderer(canvas) {
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(ax, ay, aw, ah);
-    ctx.fillStyle = 'rgba(10,6,4,0.75)';
-    ctx.beginPath();
-    ctx.moveTo(ax, ay + ah);
-    ctx.lineTo(ax + aw * 0.3, ay + ah * 0.62);
-    ctx.lineTo(ax + aw * 0.55, ay + ah * 0.85);
-    ctx.lineTo(ax + aw * 0.78, ay + ah * 0.58);
-    ctx.lineTo(ax + aw, ay + ah);
-    ctx.closePath();
-    ctx.fill();
+    drawFamilyBackdrop(ax, ay, aw, ah, card.family, s);
     const icon = iconCanvas(CARD_ICON[card.id] || 'flame');
     if (icon) {
       const iconSize = 52 * s;
@@ -629,7 +755,36 @@ export function createRenderer(canvas) {
     ctx.arc(x + 21 * s, cy + 21 * s, 16 * s, 0, Math.PI * 2);
     ctx.stroke();
     text(ctx, String(card.cost), x + 21 * s, cy + 22 * s, 18 * s, '#241a08', 'center', 'bold');
-    if (inst.upgraded) text(ctx, '★', x + w - 17 * s, cy + 21 * s, 17 * s, PALETTE.gold, 'center');
+    if (inst.upgraded) {
+      // Upgrade star in its own badge, clear of the name line.
+      ctx.fillStyle = 'rgba(20,13,9,0.9)';
+      ctx.beginPath();
+      ctx.arc(x + w - 17 * s, cy + 21 * s, 11 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = 1.4 * s;
+      ctx.beginPath();
+      ctx.arc(x + w - 17 * s, cy + 21 * s, 11 * s, 0, Math.PI * 2);
+      ctx.stroke();
+      text(ctx, '★', x + w - 17 * s, cy + 22 * s, 14 * s, PALETTE.gold, 'center');
+    }
+    // Rarity gem on the bottom border: gold for archetype payoffs,
+    // pale blue for powers and heavy cards, grey for the commons.
+    const gem = PAYOFF_IDS.includes(card.id) ? PALETTE.gold
+      : (card.type === 'power' || card.cost >= 2) ? '#9fc6e8' : '#8d7a64';
+    const gx = x + w / 2;
+    const gy = cy + h - 1 * s;
+    ctx.fillStyle = gem;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - 7 * s);
+    ctx.lineTo(gx + 6 * s, gy);
+    ctx.lineTo(gx, gy + 7 * s);
+    ctx.lineTo(gx - 6 * s, gy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(12,7,4,0.9)';
+    ctx.lineWidth = 1.4 * s;
+    ctx.stroke();
     ctx.restore();
     return { x, y: cy, w, h };
   }
@@ -694,11 +849,15 @@ export function createRenderer(canvas) {
     const auras = ['burn', 'wet', 'shock'].filter((a) => e[a] > 0);
     if (auras.length > 0) {
       const by = nameY + (bits.length > 0 ? 86 : 62);
-      const badgeW = 104;
-      const totalW = auras.length * badgeW + (auras.length - 1) * 8;
+      // Badge width follows the label, so SHOCK 12 never spills its pill.
+      ctx.font = "bold 16px Georgia, 'Times New Roman', serif";
+      const widths = auras.map((aura) => Math.max(96,
+        ctx.measureText(`${AURAS[aura].glyph} ${AURAS[aura].label} ${e[aura]}`).width + 30));
+      const totalW = widths.reduce((sum, w) => sum + w, 0) + (auras.length - 1) * 8;
       let bx = e.x - totalW / 2;
-      for (const aura of auras) {
+      auras.forEach((aura, i) => {
         const def = AURAS[aura];
+        const badgeW = widths[i];
         ctx.save();
         ctx.shadowColor = def.edge;
         ctx.shadowBlur = 13;
@@ -710,9 +869,9 @@ export function createRenderer(canvas) {
         ctx.lineWidth = 2.2;
         rr(ctx, bx, by - 18, badgeW, 36, 11);
         ctx.stroke();
-        text(ctx, `${def.glyph} ${def.label} ${e[aura]}`, bx + badgeW / 2, by + 1, 17, def.color, 'center', 'bold');
+        text(ctx, `${def.glyph} ${def.label} ${e[aura]}`, bx + badgeW / 2, by + 1, 16, def.color, 'center', 'bold');
         bx += badgeW + 8;
-      }
+      });
     }
   }
 
@@ -829,11 +988,12 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(92, 618, 44, 0, Math.PI * 2);
     ctx.stroke();
-    displayText(ctx, `${combat.energy}`, 92, 608, 32, PALETTE.energy);
-    text(ctx, `/${combat.energyMax} ENERGY`, 92, 640, 11, PALETTE.inkDim, 'center', 'bold');
+    displayText(ctx, `${combat.energy}`, 92, 604, 32, PALETTE.energy);
+    text(ctx, `/${combat.energyMax} ENERGY`, 92, 632, 10.5, PALETTE.ink, 'center', 'bold');
     drawPile(24, 482, combat.piles.draw.length, 'DRAW', 'pile-draw');
     drawPile(1190, 482, combat.piles.discard.length, 'DISCARD', 'pile-discard');
-    text(ctx, `Exhaust ${combat.piles.exhaust.length}`, 1223, 592, 12, PALETTE.inkFaint, 'center', 'bold');
+    fitPill(ctx, 1223, 584, `Exhaust ${combat.piles.exhaust.length}`,
+      { size: 12.5, color: PALETTE.inkDim, maxW: 110 });
     button(1082, 632, 174, 52, 'End Turn  [E]', 'end-turn', null,
       { disabled: !!combat.result, accent: PALETTE.ember, size: 19 });
     // Hand.
@@ -1014,20 +1174,41 @@ export function createRenderer(canvas) {
           if (!target) continue;
           const travelled = node.cleared && (target.cleared || map.currentId === target.id);
           const toAvail = map.currentId === node.id && avail.includes(target.id);
-          ctx.strokeStyle = toAvail ? 'rgba(255,179,71,0.45)' : travelled ? 'rgba(255,179,71,0.28)' : 'rgba(107,84,58,0.3)';
-          ctx.lineWidth = 9;
+          const toBoss = target.type === 'boss';
+          // Roads stay readable against the panel: travelled solid and
+          // bright, next steps glowing, future roads a clear tan dash —
+          // the final approach to the Boss is gold with an arrowhead, so
+          // the road's end never looks disconnected.
+          ctx.strokeStyle = toAvail ? 'rgba(255,179,71,0.5)'
+            : travelled ? 'rgba(255,179,71,0.32)'
+              : toBoss ? 'rgba(232,200,90,0.4)' : 'rgba(201,160,100,0.22)';
+          ctx.lineWidth = 10;
           ctx.beginPath();
           ctx.moveTo(node.x, node.y);
           ctx.lineTo(target.x, target.y);
           ctx.stroke();
-          ctx.strokeStyle = toAvail ? PALETTE.emberBright : travelled ? PALETTE.mapRoadDone : PALETTE.mapRoad;
-          ctx.lineWidth = 3.5;
-          ctx.setLineDash(travelled || toAvail ? [] : [7, 6]);
+          ctx.strokeStyle = toAvail ? PALETTE.emberBright
+            : travelled ? PALETTE.mapRoadDone
+              : toBoss ? PALETTE.gold : '#c9a064';
+          ctx.lineWidth = toBoss ? 4.5 : 3.5;
+          ctx.setLineDash(travelled || toAvail ? [] : [9, 6]);
           ctx.beginPath();
           ctx.moveTo(node.x, node.y);
           ctx.lineTo(target.x, target.y);
           ctx.stroke();
           ctx.setLineDash([]);
+          if (toBoss) {
+            const angle = Math.atan2(target.y - node.y, target.x - node.x);
+            const tipX = target.x - Math.cos(angle) * 62;
+            const tipY = target.y - Math.sin(angle) * 62;
+            ctx.fillStyle = PALETTE.gold;
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(tipX - Math.cos(angle - 0.45) * 18, tipY - Math.sin(angle - 0.45) * 18);
+            ctx.lineTo(tipX - Math.cos(angle + 0.45) * 18, tipY - Math.sin(angle + 0.45) * 18);
+            ctx.closePath();
+            ctx.fill();
+          }
         }
       }
     }
@@ -1050,14 +1231,23 @@ export function createRenderer(canvas) {
           ctx.shadowColor = node.type === 'boss' ? 'rgba(232,200,90,0.8)' : 'rgba(255,179,71,0.7)';
           ctx.shadowBlur = 18;
         }
+        // Visited rooms desaturate to grey-brown; only selectable rooms
+        // glow and pulse; the current room is filled and double-ringed.
         const nodeGrad = ctx.createRadialGradient(node.x - r * 0.3, node.y - r * 0.35, 4, node.x, node.y, r);
-        nodeGrad.addColorStop(0, isDone ? '#54432a' : isAvail ? '#7d5327' : '#37291b');
-        nodeGrad.addColorStop(1, isDone ? '#33270f' : isAvail ? '#4a3220' : '#1d140d');
+        nodeGrad.addColorStop(0, isCurrent ? '#8a6428' : isDone ? '#4a4238' : isAvail ? '#7d5327' : '#37291b');
+        nodeGrad.addColorStop(1, isCurrent ? '#5c4218' : isDone ? '#2c2620' : isAvail ? '#4a3220' : '#1d140d');
         ctx.fillStyle = nodeGrad;
         ctx.beginPath();
         ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+        if (isCurrent) {
+          ctx.strokeStyle = PALETTE.energy;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r + 8, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.strokeStyle = isCurrent ? PALETTE.energy
           : node.type === 'boss' ? PALETTE.gold
             : isAvail ? PALETTE.emberBright : PALETTE.panelEdge;
@@ -1075,8 +1265,41 @@ export function createRenderer(canvas) {
           ctx.setLineDash([]);
         }
         text(ctx, NODE_GLYPHS[node.type], node.x, node.y + 1, node.type === 'boss' ? 44 : 34,
-          isDone ? PALETTE.inkFaint : PALETTE.ink, 'center');
-        if (isDone) text(ctx, '✓', node.x + r * 0.72, node.y - r * 0.72, 17, PALETTE.good, 'center', 'bold');
+          isDone && !isCurrent ? PALETTE.inkFaint : PALETTE.ink, 'center');
+        if (isDone && !isCurrent) {
+          // Big check badge on visited rooms.
+          const cx = node.x + r * 0.74;
+          const cy = node.y - r * 0.74;
+          ctx.fillStyle = '#2e4a2e';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = PALETTE.good;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+          ctx.stroke();
+          text(ctx, '✓', cx, cy + 1, 17, PALETTE.good, 'center', 'bold');
+        }
+        if (isCurrent) {
+          // Keeper's flag planted on the current room, inside its ring so
+          // it never collides with the YOU ARE HERE label above.
+          const poleX = node.x + r * 0.52;
+          const poleTop = node.y - r * 0.78;
+          ctx.strokeStyle = PALETTE.ink;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(poleX, node.y + r * 0.1);
+          ctx.lineTo(poleX, poleTop);
+          ctx.stroke();
+          ctx.fillStyle = PALETTE.ember;
+          ctx.beginPath();
+          ctx.moveTo(poleX, poleTop);
+          ctx.lineTo(poleX + 24, poleTop + 7);
+          ctx.lineTo(poleX, poleTop + 14);
+          ctx.closePath();
+          ctx.fill();
+        }
         const gate = run.act === 1 && node.col === map.columns.length - 1;
         const label = NODE_LABELS[node.type]
           + (node.type === 'boss' ? ' — Ashen King' : gate ? ' — the way down'
@@ -1091,13 +1314,9 @@ export function createRenderer(canvas) {
     }
     const relicNames = run.relics.map((id) => relicDef(id).name).join(', ') || 'none yet';
     const summary = `Deck ${run.deck.length} cards  •  Relics: ${relicNames}  •  HP ${run.hp}/${run.maxHp}`;
-    ctx.font = 'bold 15px Georgia, serif';
-    const sw = ctx.measureText(summary).width + 34;
-    pill(ctx, 640 - sw / 2, 612, summary, { size: 15, color: PALETTE.gold, edge: PALETTE.gold });
+    fitPill(ctx, 640, 612, summary, { size: 15, color: PALETTE.gold, edge: PALETTE.gold, maxW: 1180 });
     const legend = '⚔ Battle    💀 Elite (relic)    🔥 Rest (heal / upgrade)    💎 Treasure (relic)    ? Event    👑 Boss';
-    ctx.font = 'bold 15px Georgia, serif';
-    const lw2 = ctx.measureText(legend).width + 34;
-    pill(ctx, 640 - lw2 / 2, 654, legend, { size: 15, color: PALETTE.inkDim });
+    fitPill(ctx, 640, 654, legend, { size: 15, color: PALETTE.inkDim, maxW: 1180 });
   }
 
   function drawTitle(game, t) {

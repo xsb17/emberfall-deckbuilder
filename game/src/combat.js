@@ -173,10 +173,11 @@ function reactionPopup(combat, enemy, text, color, big = false) {
   // Reaction names punch in and linger ~1s+ so the trigger reads clearly;
   // Overload (big) is the loudest thing on screen.
   if (big) {
-    // Anchored above the intent bubble (bubble top is enemy.y - 157) so
-    // OVERLOAD! and the incoming-attack bubble both stay readable.
-    floatText(combat, enemy.x, enemy.y - 164, text, color, 42,
-      { decay: 0.62, pop: 0.55, rise: 20 });
+    // Anchored below the intent bubble (bubble bottom is enemy.y - 111),
+    // over the foe's head, so OVERLOAD! never covers the intent bubble
+    // or clips the top bar.
+    floatText(combat, enemy.x, enemy.y - 88, text, color, 42,
+      { decay: 0.62, pop: 0.55, rise: 8 });
   } else {
     floatText(combat, enemy.x, enemy.y - 132, text, color, 34,
       { decay: 0.85, pop: 0.5, rise: 38 });

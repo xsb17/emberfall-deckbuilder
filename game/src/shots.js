@@ -92,19 +92,39 @@ export function autopilotCombat(run, combat) {
 }
 
 /**
- * The one staged run behind every screenshot: same HP, deck and relics at
- * each moment, so the four frames tell one consistent story. The keeper is
- * on floor 2 with a grown deck: 14 cards, 3 relics, 54/70 HP.
+ * The one staged run behind every screenshot, so the four frames tell one
+ * consistent story. Timeline: floor 1 cleared (5 rooms), floor 2 battle,
+ * battle, then the elite in column 2 — 8 rooms cleared, 54/70 HP.
+ * Before the elite: 15 cards, 3 relics. The elite grants Powder Keg
+ * (counted before the reward screen, as in real play) and the keeper
+ * picks Thunderclap+, so map/cover show 16 cards and 4 relics.
  */
 function stageRun(run, startRun) {
   startRun(run);
   run.relics = ['ember_charm', 'cinder_refund', 'storm_quiver'];
   run.deck.push(
-    makeCard('backdraft'), makeCard('cinder_gale'), makeCard('soaking_rain'),
-    makeCard('static_field'), makeCard('ember_plate', true),
+    makeCard('cinder_gale'), makeCard('soaking_rain'), makeCard('overcharge'),
+    makeCard('bramble_wall'), makeCard('ember_plate', true),
   );
+  // Burnout was reforged at a campfire on floor 1.
+  const burnout = run.deck.find((c) => c.id === 'burnout');
+  if (burnout) burnout.upgraded = true;
   run.hp = 54;
   run.stats.kills = 11;
+  run.stats.roomsCleared = 8;
+  run.act = 2;
+  run.map = generateMap(run.rng, 2);
+  // The road actually travelled on floor 2: battle, battle, elite.
+  const road = [run.map.columns[0][0], run.map.columns[1][0], run.map.columns[2][0]];
+  for (const node of road) { node.cleared = true; node.visited = true; }
+  run.map.currentId = road[2].id;
+  run.map.currentCol = road[2].col;
+}
+
+/** After the elite reward: Powder Keg owned, Thunderclap+ picked. */
+function stageAfterElite(run) {
+  run.relics.push('powder_keg');
+  run.deck.push(makeCard('thunderclap', true));
 }
 
 /**
@@ -123,31 +143,18 @@ export function stageShot(name, run, startRun, enterNode) {
     return 'boon';
   }
   if (name === 'map') {
-    // Floor 2, three rooms in: choosing the next road, both options glowing.
+    // Just after the elite reward, standing on the elite's room and
+    // choosing the next road: battle or treasure, both glowing.
     stageRun(run, startRun);
-    run.act = 2;
-    run.map = generateMap(run.rng, 2);
-    run.stats.roomsCleared = 7;
-    const road = [run.map.columns[0][0], run.map.columns[1][0], run.map.columns[2][0]];
-    for (const node of road) { node.cleared = true; node.visited = true; }
-    const current = road[2];
-    run.map.currentId = current.id;
-    run.map.currentCol = current.col;
-    current.links = run.map.columns[3].map((n) => n.id);
+    stageAfterElite(run);
     run.screen = 'map';
     return 'map';
   }
   if (name === 'reward') {
-    // A floor-2 elite just felled: its relic gained, three archetype cards.
+    // The floor-2 elite just felled: Powder Keg already gained and
+    // counted in the top bar (4/12), three archetype cards on offer.
     stageRun(run, startRun);
-    run.act = 2;
-    run.map = generateMap(run.rng, 2);
-    run.stats.roomsCleared = 7;
-    run.map.columns[0][0].cleared = true;
-    run.map.columns[1][0].cleared = true;
-    run.map.columns[2][0].cleared = true;
-    run.map.currentId = run.map.columns[2][0].id;
-    run.map.currentCol = 2;
+    run.relics.push('powder_keg');
     run.reward = {
       cards: [makeCard('maelstrom'), makeCard('thunderclap', true), makeCard('avalanche')],
       relic: 'powder_keg',
@@ -174,18 +181,17 @@ export function stageShot(name, run, startRun, enterNode) {
     run.screen = 'victory';
     return 'victory';
   }
-  // Cover: a floor-2 pack battle at the Overload moment — three foes the
-  // hard pool genuinely fields, auras stacked (Wet / Shock / Burn), the
-  // brute's Shock just detonated by fire (main.js spawns the pixelfx
-  // explosion), Spark Strike selected for the next reaction.
+  // Cover: the battle right after the elite (column 3), at the Overload
+  // moment. Cinder Slash's 3 Burn just consumed 3 of the brute's 5 Shock:
+  // Overload deals 3 + 2*3 + 4 (Powder Keg) = 13 to every foe, leaving
+  // 2 Shock on the brute. HP bars are post-blast and all different: the
+  // wraith and imp were at full HP (max - 13), the brute had already
+  // taken 5 earlier (max - 18). No STAGGERED float: the brute has no
+  // charging move, so it cannot be staggered. Spark Strike is selected
+  // for the next reaction (Electro-Charged vs the Wet wraith).
   stageRun(run, startRun);
-  run.act = 2;
-  run.map = generateMap(run.rng, 2);
-  run.stats.roomsCleared = 8;
+  stageAfterElite(run);
   run.stats.reactions = 7; // a reaction-heavy run by floor 2 (banner counter)
-  run.map.columns[0][0].cleared = true;
-  run.map.columns[1][0].cleared = true;
-  run.map.columns[2][0].cleared = true;
   enterNode(run, run.map.columns[3][0], { stageOnly: true });
   const combat = run.combat;
   combat.tier = 'hard';
@@ -202,46 +208,48 @@ export function stageShot(name, run, startRun, enterNode) {
     e.y = 238;
   });
   const [wraith, brute, imp] = combat.enemies;
-  wraith.wet = 4;
-  wraith.hp = Math.max(8, wraith.hp - 9);
-  brute.shock = 2; // leftover charge after the Overload consumed the rest
-  brute.hp = Math.max(14, brute.hp - 21);
+  wraith.wet = 3; // one Tide Splash earlier this combat
+  wraith.hp = Math.max(4, wraith.maxHp - 13);
+  brute.shock = 2; // leftover charge after the Overload consumed 3 of 5
+  brute.hp = Math.max(6, brute.maxHp - 18);
   brute.block = 0;
-  imp.burn = 5;
-  imp.vuln = 1;
-  combat.block = 9;
-  combat.thorns = 3;
+  imp.burn = 5; // Ember Charm's 3 kindling + a Cinder Gale's two hits
+  imp.hp = Math.max(2, imp.maxHp - 13);
+  combat.block = 9; // Ember Plate+ raised this turn
+  combat.thorns = 3; // Bramble Wall on an earlier turn (thorns persist)
   combat.powers = { momentum: true };
-  combat.energy = combat.energyMax;
+  combat.energy = 2; // Cinder Slash (1) already spent this turn
   combat.log = [
-    'Soaking Rain drenches the wraith.',
-    'OVERLOAD! Rust Brute explodes for 11 damage to all enemies.',
-    'Rust Brute is staggered out of its charge!',
+    'Power gained: Momentum.',
+    'OVERLOAD! Rust Brute explodes for 13 damage to all enemies.',
   ];
   combat.floats = [
     {
-      x: brute.x, y: 76, text: '💥 OVERLOAD!', color: '#ffe14d',
-      life: 0.95, size: 42, decay: 0.62, pop: 0.55, rise: 30,
+      // Below the intent bubble, above the brute's head: neither the
+      // bubble nor the top bar is covered.
+      x: brute.x, y: 150, text: '💥 OVERLOAD!', color: '#ffe14d',
+      life: 0.85, size: 42, decay: 0.62, pop: 0.55, rise: 8,
     },
     {
-      x: brute.x, y: 148, text: 'STAGGERED!', color: '#ffd23c',
-      life: 0.9, size: 30, decay: 0.8, pop: 0.6, rise: 34,
+      x: wraith.x - 18, y: 176, text: '-13', color: '#ffd23c',
+      life: 0.8, size: 36, decay: 0.75, pop: 0.7, rise: 30,
     },
     {
-      x: imp.x - 54, y: 162, text: '-11', color: '#ffd23c',
-      life: 0.92, size: 36, decay: 0.75, pop: 0.7, rise: 40,
+      x: brute.x + 128, y: 192, text: '-13', color: '#ffd23c',
+      life: 0.8, size: 36, decay: 0.75, pop: 0.7, rise: 30,
     },
     {
-      x: wraith.x + 30, y: 168, text: '-11', color: '#ffd23c',
-      life: 0.85, size: 36, decay: 0.75, pop: 0.7, rise: 40,
+      x: imp.x - 28, y: 176, text: '-13', color: '#ffd23c',
+      life: 0.8, size: 36, decay: 0.75, pop: 0.7, rise: 30,
     },
   ];
   combat.piles.hand = [
     makeCard('tide_splash'), makeCard('spark_strike'), makeCard('cinder_gale'),
     makeCard('bramble_wall'), makeCard('burnout', true),
   ];
-  combat.piles.draw = combat.piles.draw.slice(0, 4);
-  combat.piles.discard = [makeCard('guard'), makeCard('ember_strike'), makeCard('static_field')];
+  // Hand 5 + discard 3 + draw 8 = the 16-card deck, fully accounted for.
+  combat.piles.draw = combat.piles.draw.slice(0, 8);
+  combat.piles.discard = [makeCard('guard'), makeCard('ember_strike'), makeCard('cinder_slash')];
   combat.selected = 1; // Spark Strike selected: Electro-Charged preview vs the Wet wraith
   run.screen = 'combat';
   return 'combat';

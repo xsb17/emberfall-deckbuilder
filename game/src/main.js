@@ -507,6 +507,9 @@ function handleKey(key) {
 // ---- shot / self-test modes ---------------------------------------------------
 
 function runShot(name) {
+  // Screenshots carry no mouse pointer; real play keeps its cursor.
+  canvas.style.cursor = 'none';
+  if (document.body) document.body.style.cursor = 'none';
   stageShot(name, run, startRun, enterNode);
   // Stage living effects for the cover: a detonation mid-explosion, burn
   // auras and ambient embers, advanced in fixed steps so the frame is
@@ -519,20 +522,22 @@ function runShot(name) {
       // blasts over the brute, house particles, and the impact flash.
       renderer.flashScreen(0.42, '255,196,96');
       renderer.spawnPixelfx({
-        effect: 'explosion', x: brute.x, y: brute.y + 78, size: 1.18, light: 1.15,
+        effect: 'explosion', x: brute.x, y: brute.y + 78, size: 1.05, light: 1.15,
       });
       renderer.spawnPixelfx({
         effect: 'explosion', x: brute.x - 88, y: brute.y + 48,
-        size: 0.65, light: 1.0, delay: 0.09,
+        size: 0.58, light: 1.0, delay: 0.09,
       });
       renderer.spawnPixelfx({
         effect: 'explosion', x: brute.x + 92, y: brute.y + 56,
-        size: 0.53, light: 1.0, delay: 0.16,
+        size: 0.47, light: 1.0, delay: 0.16,
       });
       renderer.fx.explosion(brute.x, brute.y, { power: 1.55 });
       renderer.fx.burst(brute.x, brute.y, { ramp: 'volt', count: 30, speed: 54 });
     }
-    for (let i = 0; i < 11; i += 1) renderer.update(1 / 60, game);
+    // A few steps later than the first bloom: the flash has decayed and
+    // the brute's body and intent bubble read through the blast.
+    for (let i = 0; i < 14; i += 1) renderer.update(1 / 60, game);
   } else {
     for (let i = 0; i < 90; i += 1) renderer.update(1 / 60, game);
   }
