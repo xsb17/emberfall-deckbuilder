@@ -1,8 +1,19 @@
-// The combat engine: turns, energy, card resolution, intents, burn, powers,
-// relics, summons and the boss enrage. Pure rules — no drawing here. The
-// engine pushes sound names into combat.events, floating numbers into
-// combat.floats, and effect requests into combat.fxQueue for the renderer
-// (explosions, slashes, shields, dissolves) with logical coordinates.
+// The combat engine: turns, energy, card resolution, intents, elemental
+// auras and reactions, powers, relics, summons and the boss enrage. Pure
+// rules — no drawing here. The engine pushes sound names into
+// combat.events, floating numbers into combat.floats, and effect requests
+// into combat.fxQueue for the renderer (explosions, slashes, shields,
+// dissolves, pixelfx reaction effects) with logical coordinates.
+//
+// Elemental reactions (Genshin-style): enemies carry auras — Burn (fire),
+// Wet (water), Shock (lightning). Applying a second aura element consumes
+// min(applied, aura) stacks and triggers:
+//   Fire + Shock  OVERLOAD       AoE blast, staggers charging foes
+//   Fire + Wet    VAPORIZE       huge single-target hit
+//   Shock + Wet   ELECTRO-CHARGED chain hit to every Wet foe, leaves Shock
+// Gale attacks SWIRL: consume up to 3 aura stacks, spread them (plus one)
+// to every other foe. Stone attacks CRYSTALLIZE: consume up to 3 aura
+// stacks into Block. Burn detonation (Burnout) remains the Ember core.
 import { ENERGY_PER_TURN, DRAW_PER_TURN, HAND_CAP, ENEMY_Y, HERO_X, HERO_Y } from './config.js';
 import { cardStats } from './cards.js';
 import { makeEnemy, rollEncounter, enemyIntent, enemyMoves } from './enemies.js';
@@ -132,10 +143,170 @@ function burnAmount(run, combat, base) {
   return amount;
 }
 
-function applyBurn(run, combat, enemy, amount) {
+// ---- elemental auras & reactions -------------------------------------------
+
+export const AURA_OF_ELEMENT = { ember: 'burn', tide: 'wet', volt: 'shock' };
+export const ELEMENT_OF_AURA = { burn: 'ember', wet: 'tide', shock: 'volt' };
+const AURA_RAMP = { burn: 'ember', wet: 'tide', shock: 'volt' };
+const AURA_CAP = 12;
+
+/** The foreign aura on an enemy (not `ownAura`), strongest first. */
+function foreignAura(enemy, ownAura) {
+  for (const aura of ['burn', 'wet', 'shock']) {
+    if (aura !== ownAura && enemy[aura] > 0) return aura;
+  }
+  return null;
+}
+
+/** Any aura on an enemy, strongest first (for Swirl / Crystallize). */
+function anyAura(enemy) {
+  for (const aura of ['burn', 'wet', 'shock']) {
+    if (enemy[aura] > 0) return aura;
+  }
+  return null;
+}
+
+function reactionPopup(combat, enemy, text, color) {
+  floatText(combat, enemy.x, enemy.y - 128, text, color, 30);
+}
+
+function countReaction(run, combat) {
+  combat.reactions = (combat.reactions || 0) + 1;
+  run.stats.reactions = (run.stats.reactions || 0) + 1;
+}
+
+/** Stagger a charging foe out of its telegraphed blow. */
+function stagger(run, combat, enemy) {
+  if (!enemy.alive) return;
+  if (intentLabel(enemy).kind !== 'big') return;
+  if (enemy.telegraph) enemy.telegraph = null;
+  else enemy.moveIndex += 1;
+  floatText(combat, enemy.x, enemy.y - 112, 'STAGGERED!', '#ffb347', 27);
+  combat.log.push(`${enemy.name} is staggered out of its charge!`);
+}
+
+/**
+ * Apply `amount` stacks of an aura element ('ember'|'tide'|'volt') to an
+ * enemy. If it carries a different aura, min(amount, aura) stacks of each
+ * are consumed in a reaction and any leftover sticks as the new aura.
+ */
+function applyAura(run, combat, enemy, element, amount) {
   if (!enemy.alive || amount <= 0) return;
-  enemy.burn += burnAmount(run, combat, amount);
-  combat.fxQueue.push({ kind: 'burst', x: enemy.x, y: enemy.y + 30, ramp: 'ember', count: 7, speed: 15 });
+  const aura = AURA_OF_ELEMENT[element];
+  let stacks = element === 'ember' ? burnAmount(run, combat, amount) : amount;
+  const foreign = foreignAura(enemy, aura);
+  if (foreign && (combat.reactionDepth || 0) < 3) {
+    const n = Math.min(stacks, enemy[foreign]);
+    enemy[foreign] -= n;
+    stacks -= n;
+    combat.reactionDepth = (combat.reactionDepth || 0) + 1;
+    triggerReaction(run, combat, enemy, element, foreign, n);
+    combat.reactionDepth -= 1;
+    if (!enemy.alive) return;
+  }
+  if (stacks > 0) {
+    enemy[aura] = Math.min(AURA_CAP, enemy[aura] + stacks);
+    combat.fxQueue.push({
+      kind: 'burst', x: enemy.x, y: enemy.y + 30,
+      ramp: AURA_RAMP[aura], count: 7, speed: 15,
+    });
+  }
+}
+
+function applyBurn(run, combat, enemy, amount) {
+  applyAura(run, combat, enemy, 'ember', amount);
+}
+
+/** Fire/Water/Lightning meets a foreign aura: the reaction itself. */
+function triggerReaction(run, combat, enemy, element, foreign, n) {
+  const pair = [AURA_OF_ELEMENT[element], foreign].sort().join('+');
+  countReaction(run, combat);
+  if (pair === 'burn+shock') {
+    // OVERLOAD: the pack goes up.
+    const dmg = 3 + 2 * n + (hasRelic(run, 'powder_keg') ? 4 : 0);
+    reactionPopup(combat, enemy, '💥 OVERLOAD!', '#ffb347');
+    combat.log.push(`OVERLOAD! ${enemy.name} explodes for ${dmg} damage to all enemies.`);
+    combat.fxQueue.push({
+      kind: 'pixelfx', effect: 'explosion', x: enemy.x, y: enemy.y + 78,
+      size: 0.42 + Math.min(0.35, n * 0.05),
+    });
+    combat.events.push('detonate');
+    combat.hitStop = Math.max(combat.hitStop, 0.12);
+    combat.shake = Math.max(combat.shake, 12);
+    for (const e of aliveEnemies(combat)) {
+      e.kx = Math.min(30, 10 + n * 3);
+      dealDamageToEnemy(run, combat, e, dmg, { cause: 'overload', noStrength: true, ramp: 'ember' });
+      stagger(run, combat, e);
+      if (combat.result) break;
+    }
+  } else if (pair === 'burn+wet') {
+    // VAPORIZE: steam burst, one huge hit.
+    const dmg = Math.round((5 + 4 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1));
+    reactionPopup(combat, enemy, '♨ VAPORIZE!', '#d8f4ff');
+    combat.log.push(`VAPORIZE! ${enemy.name} takes ${dmg} steam damage.`);
+    combat.fxQueue.push({ kind: 'steam', x: enemy.x, y: enemy.y });
+    combat.events.push('vaporize');
+    combat.hitStop = Math.max(combat.hitStop, 0.1);
+    combat.shake = Math.max(combat.shake, 9);
+    dealDamageToEnemy(run, combat, enemy, dmg, { cause: 'vaporize', noStrength: true, ramp: 'tide' });
+  } else if (pair === 'shock+wet') {
+    // ELECTRO-CHARGED: the current chains through every Wet foe and
+    // leaves the target charged with Shock.
+    const dmg = 2 + 2 * n;
+    reactionPopup(combat, enemy, '⚡ ELECTRO-CHARGED!', '#e8c85a');
+    combat.log.push(`ELECTRO-CHARGED! ${dmg} damage chains through the Wet foes.`);
+    combat.fxQueue.push({ kind: 'pixelfx', effect: 'chain', x: HERO_X - 8, y: 468 });
+    combat.events.push('zap');
+    combat.shake = Math.max(combat.shake, 7);
+    const chained = aliveEnemies(combat).filter((e) => e === enemy || e.wet > 0);
+    for (const e of chained) {
+      if (e !== enemy) e.wet = Math.max(0, e.wet - 1);
+      dealDamageToEnemy(run, combat, e, dmg, { cause: 'electro', noStrength: true, ramp: 'volt' });
+      if (combat.result) break;
+    }
+    if (enemy.alive) enemy.shock = Math.min(AURA_CAP, enemy.shock + n);
+  }
+}
+
+/** Gale attack connects with an aura: spread it to the whole pack. */
+function swirl(run, combat, enemy) {
+  const aura = anyAura(enemy);
+  if (!aura || !enemy.alive) return;
+  const n = Math.min(3, enemy[aura]);
+  enemy[aura] -= n;
+  const spread = n + 1 + (hasRelic(run, 'cyclone_charm') ? 2 : 0);
+  countReaction(run, combat);
+  reactionPopup(combat, enemy, '🌀 SWIRL!', '#8fe3d8');
+  combat.log.push(`SWIRL! ${aura} spreads to the whole pack (+${spread} stacks).`);
+  combat.fxQueue.push({
+    kind: 'pixelfx', effect: 'tornado', x: enemy.x, y: enemy.y + 78, aura,
+  });
+  combat.events.push('swirl');
+  combat.shake = Math.max(combat.shake, 7);
+  dealDamageToEnemy(run, combat, enemy, 4 + 2 * n,
+    { cause: 'swirl', noStrength: true, ramp: 'gale' });
+  combat.reactionDepth = (combat.reactionDepth || 0) + 1;
+  for (const e of aliveEnemies(combat)) {
+    if (e !== enemy) applyAura(run, combat, e, ELEMENT_OF_AURA[aura], spread);
+    if (combat.result) break;
+  }
+  combat.reactionDepth -= 1;
+}
+
+/** Stone attack connects with an aura: shards of it become your Block. */
+function crystallize(run, combat, enemy) {
+  const aura = anyAura(enemy);
+  if (!aura || !enemy.alive) return;
+  const n = Math.min(3, enemy[aura]);
+  enemy[aura] -= n;
+  const block = 3 + 3 * n;
+  countReaction(run, combat);
+  reactionPopup(combat, enemy, '💎 CRYSTALLIZE!', '#d8cbb2');
+  combat.log.push(`CRYSTALLIZE! ${aura} shards grant ${block} Block.`);
+  combat.fxQueue.push({ kind: 'crystal', x: enemy.x, y: enemy.y, ramp: AURA_RAMP[aura] });
+  combat.events.push('crystal');
+  addBlock(run, combat, block);
+  floatText(combat, HERO_X, HERO_Y - 96, `+${block} Block`, '#7fa8c9', 20);
 }
 
 function killEnemy(run, combat, enemy, cause) {
@@ -252,13 +423,7 @@ function detonate(run, combat, enemy, multiple) {
   combat.hitStop = Math.max(combat.hitStop, burn >= 6 ? 0.13 : 0.08);
   dealDamageToEnemy(run, combat, enemy, dmg, { cause: 'detonate', noFx: true, noStrength: true });
   if (enemy.alive) {
-    const charging = intentLabel(enemy).kind === 'big';
-    if (charging) {
-      if (enemy.telegraph) enemy.telegraph = null;
-      else enemy.moveIndex += 1; // skip the big move it was about to wind up
-      floatText(combat, enemy.x, enemy.y - 112, 'STAGGERED!', '#ffb347', 27);
-      combat.log.push(`${enemy.name} is staggered out of its charge!`);
-    }
+    stagger(run, combat, enemy);
     enemy.burn = 0;
   }
   floatText(combat, enemy.x, enemy.y - 86, `DETONATE -${dmg}`, '#ff7a1a', 29);
@@ -271,13 +436,40 @@ function detonate(run, combat, enemy, multiple) {
   return dmg;
 }
 
+/** Maelstrom / Tempest: cash in a Wet or Shock aura like Burnout does Burn. */
+function payoffAura(run, combat, enemy, aura, multiple) {
+  const stacks = enemy[aura];
+  const dmg = stacks * multiple;
+  const label = aura === 'wet' ? 'MAELSTROM' : 'TEMPEST';
+  reactionPopup(combat, enemy, `${aura === 'wet' ? '🌊' : '🌩'} ${label}!`,
+    aura === 'wet' ? '#7fc4e0' : '#e8c85a');
+  if (aura === 'wet') {
+    combat.fxQueue.push({ kind: 'steam', x: enemy.x, y: enemy.y });
+    combat.fxQueue.push({ kind: 'burst', x: enemy.x, y: enemy.y, ramp: 'tide', count: 34, speed: 34 });
+    combat.events.push('vaporize');
+  } else {
+    combat.fxQueue.push({ kind: 'pixelfx', effect: 'chain', x: HERO_X - 8, y: 468 });
+    combat.events.push('zap');
+  }
+  combat.hitStop = Math.max(combat.hitStop, stacks >= 5 ? 0.12 : 0.08);
+  combat.shake = Math.max(combat.shake, 9);
+  dealDamageToEnemy(run, combat, enemy, dmg,
+    { cause: label.toLowerCase(), noStrength: true, ramp: AURA_RAMP[aura] });
+  if (enemy.alive) {
+    stagger(run, combat, enemy);
+    enemy[aura] = 0;
+  }
+  combat.log.push(`${label}! ${stacks} ${aura} on ${enemy.name} becomes ${dmg} damage.`);
+  return dmg;
+}
+
 /** Play the hand card at `handIndex`, targeting `targetIndex` (or null). */
 export function playCard(run, combat, handIndex, targetIndex) {
   const inst = combat.piles.hand[handIndex];
   if (!inst) return { ok: false, reason: 'no card' };
   const card = cardStats(inst);
   if (card.cost > combat.energy) return { ok: false, reason: 'not enough energy' };
-  const needsTarget = card.type === 'attack' || card.burn || card.vuln;
+  const needsTarget = card.type === 'attack' || card.burn || card.wet || card.shock || card.vuln;
   let target = null;
   if (needsTarget && !card.all) {
     const alive = aliveEnemies(combat);
@@ -292,7 +484,7 @@ export function playCard(run, combat, handIndex, targetIndex) {
   const killsBefore = run.stats.kills;
 
   const targets = card.all ? aliveEnemies(combat) : (target ? [target] : []);
-  const familyRamp = card.family === 'gale' ? 'gale' : card.family === 'stone' ? 'stone' : 'ember';
+  const familyRamp = { gale: 'gale', stone: 'stone', tide: 'tide', volt: 'volt' }[card.family] || 'ember';
 
   if (card.dmgPerBurnAll) {
     // Backdraft: every foe's Burn goes up at once.
@@ -302,6 +494,10 @@ export function playCard(run, combat, handIndex, targetIndex) {
     }
   } else if (card.dmgPerBurn && target) {
     detonate(run, combat, target, card.dmgPerBurn);
+  } else if (card.dmgPerWet && target) {
+    payoffAura(run, combat, target, 'wet', card.dmgPerWet);
+  } else if (card.dmgPerShock && target) {
+    payoffAura(run, combat, target, 'shock', card.dmgPerShock);
   } else if (card.dmgEqBlock) {
     const amount = combat.block;
     combat.fxQueue.push({ kind: 'ring', x: HERO_X, y: HERO_Y + 60, ramp: 'stone', flat: true });
@@ -310,6 +506,12 @@ export function playCard(run, combat, handIndex, targetIndex) {
       if (combat.result) break;
     }
     if (card.consumeBlock) combat.block = 0;
+    if (!combat.result) {
+      for (const e of targets) {
+        if (e.alive && anyAura(e)) crystallize(run, combat, e);
+        if (combat.result) break;
+      }
+    }
   } else if (card.dmg) {
     const hits = card.hits || 1;
     let perHit = card.dmg + (card.dmgEqThorns ? combat.thorns * card.dmgEqThorns : 0);
@@ -323,9 +525,23 @@ export function playCard(run, combat, handIndex, targetIndex) {
         });
         dealDamageToEnemy(run, combat, e, perHit, { ramp: familyRamp });
         if (card.burnOnHit && e.alive) applyBurn(run, combat, e, card.burnOnHit);
+        if (card.shockOnHit && e.alive) applyAura(run, combat, e, 'volt', card.shockOnHit);
         if (combat.result) break;
       }
       if (combat.result) break;
+    }
+    // Wind spreads auras; stone shards them into Block. Once per target
+    // per card, after the hits land (so Cinder Gale swirls its own Burn).
+    if (!combat.result && card.family === 'gale') {
+      for (const e of targets) {
+        if (e.alive && anyAura(e)) swirl(run, combat, e);
+        if (combat.result) break;
+      }
+    } else if (!combat.result && card.family === 'stone') {
+      for (const e of targets) {
+        if (e.alive && anyAura(e)) crystallize(run, combat, e);
+        if (combat.result) break;
+      }
     }
   }
   if (card.type === 'attack') combat.attacksThisTurn += 1;
@@ -338,10 +554,16 @@ export function playCard(run, combat, handIndex, targetIndex) {
     combat.log.push('Finisher! Energy and a card refunded.');
   }
 
-  // Burn / vulnerable.
-  if (card.burn && target) applyBurn(run, combat, target, card.burn);
+  // Auras (reactions trigger inside applyAura) and vulnerable.
+  if (card.burn && target && !card.all) applyBurn(run, combat, target, card.burn);
   if (card.burnAll) for (const e of aliveEnemies(combat)) applyBurn(run, combat, e, card.burnAll);
   if (card.burn && card.all) for (const e of aliveEnemies(combat)) applyBurn(run, combat, e, card.burn);
+  if (card.wet && target && !card.all) applyAura(run, combat, target, 'tide', card.wet);
+  if (card.wetAll) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'tide', card.wetAll);
+  if (card.wet && card.all) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'tide', card.wet);
+  if (card.shock && target && !card.all) applyAura(run, combat, target, 'volt', card.shock);
+  if (card.shockAll) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'volt', card.shockAll);
+  if (card.shock && card.all) for (const e of aliveEnemies(combat)) applyAura(run, combat, e, 'volt', card.shock);
   if (card.vuln && target) {
     target.vuln += card.vuln;
     floatText(combat, target.x, target.y - 100, 'VULNERABLE', '#c98ae8', 18);
@@ -552,4 +774,49 @@ export function detonatePreview(combat, card, target) {
     dmg: target.burn * card.dmgPerBurn,
     stagger: intentLabel(target).kind === 'big',
   };
+}
+
+/**
+ * What playing `card` on `target` would trigger, for the hint bar:
+ * a reaction, a Swirl/Crystallize, or an aura payoff. Null when plain.
+ */
+export function reactionPreview(run, combat, card, target) {
+  if (!target || !target.alive) return null;
+  if (card.dmgPerWet) {
+    return { name: 'MAELSTROM', text: `🌊 Maelstrom: ${target.wet} Wet → ${target.wet * card.dmgPerWet} damage, clears Wet${intentLabel(target).kind === 'big' ? ' — and STAGGERS its charging attack!' : ''}. Click an enemy.` };
+  }
+  if (card.dmgPerShock) {
+    return { name: 'TEMPEST', text: `🌩 Tempest: ${target.shock} Shock → ${target.shock * card.dmgPerShock} damage, clears Shock${intentLabel(target).kind === 'big' ? ' — and STAGGERS its charging attack!' : ''}. Click an enemy.` };
+  }
+  const applied = card.burn || card.burnOnHit ? ['ember', card.burn || card.burnOnHit]
+    : card.wet ? ['tide', card.wet]
+      : card.shock || card.shockOnHit ? ['volt', card.shock || card.shockOnHit]
+        : null;
+  if (applied) {
+    const [element, amount] = applied;
+    const foreign = foreignAura(target, AURA_OF_ELEMENT[element]);
+    if (foreign) {
+      const n = Math.min(amount, target[foreign]);
+      const pair = [AURA_OF_ELEMENT[element], foreign].sort().join('+');
+      if (pair === 'burn+shock') {
+        const dmg = 3 + 2 * n + (hasRelic(run, 'powder_keg') ? 4 : 0);
+        return { name: 'OVERLOAD', text: `💥 OVERLOAD! Explodes for ${dmg} damage to ALL enemies and staggers charging foes. Click an enemy.` };
+      }
+      if (pair === 'burn+wet') {
+        const dmg = Math.round((5 + 4 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1));
+        return { name: 'VAPORIZE', text: `♨ VAPORIZE! ${dmg} steam damage to ${target.name}. Click an enemy.` };
+      }
+      return { name: 'ELECTRO-CHARGED', text: `⚡ ELECTRO-CHARGED! ${2 + 2 * n} damage chains through every Wet foe. Click an enemy.` };
+    }
+  }
+  if (card.type === 'attack' && card.family === 'gale' && anyAura(target)) {
+    const aura = anyAura(target);
+    const spread = Math.min(3, target[aura]) + 1 + (hasRelic(run, 'cyclone_charm') ? 2 : 0);
+    return { name: 'SWIRL', text: `🌀 SWIRL! Spreads +${spread} ${aura} to every other foe. Click an enemy.` };
+  }
+  if (card.type === 'attack' && card.family === 'stone' && anyAura(target)) {
+    const aura = anyAura(target);
+    return { name: 'CRYSTALLIZE', text: `💎 CRYSTALLIZE! ${aura} shards grant ${3 + 3 * Math.min(3, target[aura])} Block. Click an enemy.` };
+  }
+  return null;
 }

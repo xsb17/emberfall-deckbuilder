@@ -155,7 +155,7 @@ function createRun(seedValue) {
     event: null,
     seenEvents: [],
     restUpgrading: false,
-    stats: { kills: 0, battlesWon: 0, cardsPlayed: 0, damageTaken: 0, roomsCleared: 0 },
+    stats: { kills: 0, battlesWon: 0, cardsPlayed: 0, damageTaken: 0, roomsCleared: 0, reactions: 0 },
     // Screen-transition helpers, used by the human UI, the autopilot and shots.
     onCombatWon() {
       const tier = this.combat.tier;
@@ -385,7 +385,7 @@ function handleZone(zone) {
         return;
       }
       const stats = cardStats(card);
-      const needsTarget = stats.type === 'attack' || stats.burn || stats.vuln;
+      const needsTarget = stats.type === 'attack' || stats.burn || stats.wet || stats.shock || stats.vuln;
       if (needsTarget && !stats.all && !stats.dmgPerBurnAll) {
         combat.selected = i;
         announce(`${stats.name}: choose a target.`);
@@ -515,9 +515,12 @@ function runShot(name) {
     renderer.drainFx(run.combat);
     const brute = run.combat.enemies[1] || run.combat.enemies[0];
     if (brute) {
-      renderer.fx.explosion(brute.x, brute.y, { power: 1.05 });
+      // The Overload moment: vendored pixelfx explosion over the brute,
+      // layered with the house particle blast.
+      renderer.spawnPixelfx({ effect: 'explosion', x: brute.x, y: brute.y + 78, size: 0.62 });
+      renderer.fx.explosion(brute.x, brute.y, { power: 0.85 });
     }
-    for (let i = 0; i < 13; i += 1) renderer.update(1 / 60, game);
+    for (let i = 0; i < 16; i += 1) renderer.update(1 / 60, game);
   } else {
     for (let i = 0; i < 90; i += 1) renderer.update(1 / 60, game);
   }

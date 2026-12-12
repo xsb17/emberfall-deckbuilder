@@ -54,6 +54,10 @@ export function playSound(name) {
     case 'draw': blip(660, 0.06, 'sine', 0.06); break;
     case 'win': blip(523, 0.12, 'triangle', 0.14); blip(659, 0.12, 'triangle', 0.14, 0.1); blip(784, 0.2, 'triangle', 0.14, 0.2); break;
     case 'lose': blip(220, 0.3, 'sawtooth', 0.12); blip(165, 0.4, 'sawtooth', 0.1, 0.15); break;
+    case 'vaporize': blip(1200, 0.3, 'sine', 0.1); blip(1800, 0.36, 'sine', 0.07, 0.05); blip(240, 0.2, 'triangle', 0.12); break;
+    case 'zap': blip(1560, 0.08, 'square', 0.1); blip(1040, 0.1, 'square', 0.09, 0.05); blip(2080, 0.12, 'sawtooth', 0.07, 0.11); break;
+    case 'swirl': blip(392, 0.24, 'sine', 0.1); blip(587, 0.24, 'sine', 0.1, 0.08); blip(880, 0.28, 'sine', 0.09, 0.16); break;
+    case 'crystal': blip(1318, 0.16, 'triangle', 0.11); blip(1760, 0.22, 'triangle', 0.1, 0.07); break;
     case 'click': blip(440, 0.05, 'sine', 0.07); break;
     case 'reward': blip(587, 0.1, 'triangle', 0.12); blip(880, 0.16, 'triangle', 0.12, 0.09); break;
     default: break;

@@ -1,15 +1,24 @@
 // Card definitions for Emberfall Expedition. Each card is pure data: the combat
 // engine in combat.js reads these fields. `up` is what an upgrade changes.
-// Three archetypes, each with a payoff and cross-archetype bridges:
+// Five elemental families. Enemies carry auras — Burn (fire), Wet (water),
+// Shock (lightning) — and applying a second element triggers a reaction:
 //   Ember  — stack Burn, then detonate it (Burnout, Backdraft)
-//   Gale   — flurry: multi-hit, draw and energy chains (Momentum, Finisher)
-//   Stone  — block and thorns that bite back (Shatter, Retaliate, Avalanche)
+//   Gale   — flurry chains; its attacks Swirl auras to the whole pack
+//   Stone  — block and thorns; its attacks Crystallize auras into Block
+//   Tide   — soak foes Wet, then cash in (Maelstrom) or Vaporize them
+//   Volt   — charge foes with Shock, then Overload or Electro-Charge them
+// Reactions: Fire+Shock Overload (AoE blast), Fire+Wet Vaporize (huge
+// single hit), Shock+Wet Electro-Charged (chain), Gale Swirl (spread),
+// Stone Crystallize (Block). See combat.js for exact numbers.
 //
 // Fields:
 //   dmg / hits / all      attack damage, number of hits, hits all enemies
 //   block                 block gained
 //   burn / burnAll        burn applied to target / all enemies
+//   wet / wetAll          wet applied to target / all enemies
+//   shock / shockAll      shock applied to target / all enemies
 //   burnOnHit             burn applied to the target with every hit
+//   shockOnHit            shock applied to the target with every hit
 //   vuln                  vulnerable applied to target
 //   draw / energy         cards drawn / energy gained
 //   thorns / strength     thorns or strength gained this combat
@@ -19,6 +28,8 @@
 //   dmgPerBurnAll         detonate every enemy at this multiple of its Burn
 //   clearBurn             the payoff clears the target's Burn after hitting
 //                         (a detonation: also staggers a charging foe)
+//   dmgPerWet/clearWet    Maelstrom: damage per Wet stack, then clear Wet
+//   dmgPerShock/clearShock Tempest: damage per Shock stack, then clear Shock
 //   dmgEqBlock            damage equals your current block
 //   consumeBlock          with dmgEqBlock: spend all your block on the hit
 //   dmgEqThorns           damage equals your thorns times this, plus dmg
@@ -73,6 +84,22 @@ export const CARDS = {
 
   // ---- Utility ----
   second_wind: { id: 'second_wind', name: 'Second Wind', cost: 1, type: 'skill', family: 'gale', heal: 6, text: 'Heal 6 HP.', up: { heal: 3 } },
+
+  // ---- Tide: soak them Wet, then Vaporize or Maelstrom ----
+  tide_splash: { id: 'tide_splash', name: 'Tide Splash', cost: 1, type: 'attack', family: 'tide', dmg: 4, wet: 3, text: 'Deal 4 damage. Apply 3 Wet. Wet + Fire = Vaporize!', up: { dmg: 2, wet: 2 } },
+  soaking_rain: { id: 'soaking_rain', name: 'Soaking Rain', cost: 1, type: 'skill', family: 'tide', wetAll: 2, text: 'Apply 2 Wet to ALL enemies.', up: { wetAll: 2 } },
+  riptide: { id: 'riptide', name: 'Riptide', cost: 1, type: 'attack', family: 'tide', dmg: 7, wet: 2, text: 'Deal 7 damage. Apply 2 Wet.', up: { dmg: 3, wet: 1 } },
+  mist_veil: { id: 'mist_veil', name: 'Mist Veil', cost: 1, type: 'skill', family: 'tide', block: 7, wet: 2, text: 'Gain 7 Block. Apply 2 Wet to an enemy.', up: { block: 3, wet: 1 } },
+  tidal_wave: { id: 'tidal_wave', name: 'Tidal Wave', cost: 2, type: 'attack', family: 'tide', dmg: 9, wet: 2, all: true, text: 'Deal 9 damage and apply 2 Wet to ALL enemies.', up: { dmg: 4, wet: 1 } },
+  maelstrom: { id: 'maelstrom', name: 'Maelstrom', cost: 1, type: 'attack', family: 'tide', dmgPerWet: 3, clearWet: true, text: 'Deal 3x the target\'s Wet. Clear its Wet. Staggers a charging foe.', up: { dmgPerWet: 1 } },
+
+  // ---- Volt: charge them with Shock, then Overload the pack ----
+  spark_strike: { id: 'spark_strike', name: 'Spark Strike', cost: 1, type: 'attack', family: 'volt', dmg: 5, shock: 2, text: 'Deal 5 damage. Apply 2 Shock. Shock + Fire = Overload!', up: { dmg: 2, shock: 2 } },
+  static_field: { id: 'static_field', name: 'Static Field', cost: 1, type: 'skill', family: 'volt', shockAll: 2, text: 'Apply 2 Shock to ALL enemies.', up: { shockAll: 2 } },
+  arc_lash: { id: 'arc_lash', name: 'Arc Lash', cost: 1, type: 'attack', family: 'volt', dmg: 3, hits: 2, shockOnHit: 1, text: 'Deal 3 damage twice. Each hit applies 1 Shock.', up: { dmg: 1, shockOnHit: 1 } },
+  overcharge: { id: 'overcharge', name: 'Overcharge', cost: 0, type: 'skill', family: 'volt', shock: 3, draw: 1, text: 'Apply 3 Shock. Draw 1 card.', up: { shock: 2 } },
+  thunderclap: { id: 'thunderclap', name: 'Thunderclap', cost: 2, type: 'attack', family: 'volt', dmg: 10, shock: 3, text: 'Deal 10 damage. Apply 3 Shock.', up: { dmg: 4, shock: 1 } },
+  tempest: { id: 'tempest', name: 'Tempest', cost: 1, type: 'attack', family: 'volt', dmgPerShock: 3, clearShock: true, text: 'Deal 3x the target\'s Shock. Clear its Shock. Staggers a charging foe.', up: { dmgPerShock: 1 } },
 };
 
 export const CARD_LIST = Object.values(CARDS);
@@ -81,6 +108,7 @@ export const CARD_LIST = Object.values(CARDS);
 export const PAYOFF_IDS = [
   'burnout', 'backdraft', 'emberheart', 'pyre', 'momentum', 'kindling',
   'stoneskin', 'iron_bloom', 'shatter', 'avalanche', 'finisher', 'wildfire',
+  'maelstrom', 'tempest', 'tidal_wave', 'thunderclap',
 ];
 
 export function cardDef(id) {
@@ -108,26 +136,28 @@ export function cardStats(inst) {
 
 /**
  * The 10-card starter deck. Burnout is in from the first battle so the
- * stack-and-detonate payoff shows itself immediately.
+ * stack-and-detonate payoff shows itself immediately, and one Tide and one
+ * Volt card ride along so a reaction can fire in battle 1.
  */
 export function starterDeck() {
   return [
-    makeCard('ember_strike'), makeCard('ember_strike'), makeCard('ember_strike'),
+    makeCard('ember_strike'), makeCard('ember_strike'),
     makeCard('guard'), makeCard('guard'), makeCard('guard'),
     makeCard('cinder_slash'), makeCard('burnout'),
-    makeCard('quick_cut'), makeCard('slipstream'),
+    makeCard('quick_cut'), makeCard('tide_splash'), makeCard('spark_strike'),
   ];
 }
 
 /**
- * Three reward cards: one from each family when the pool allows, so every
- * reward is a real archetype choice. About a third of rewards swap one slot
- * for an archetype-defining payoff card.
+ * Three reward cards from three different families, so every reward is a
+ * real build choice — and Tide/Volt show up often enough that reaction
+ * builds come together. About a third of rewards swap one slot for an
+ * archetype-defining payoff card.
  */
 export function rollRewardCards(rng) {
   const pool = CARD_LIST.filter((c) => c.id !== 'ember_strike' && c.id !== 'guard');
   const picks = [];
-  const families = rng.shuffle(['ember', 'gale', 'stone']);
+  const families = rng.shuffle(['ember', 'gale', 'stone', 'tide', 'volt']);
   for (const fam of families) {
     const options = pool.filter((c) => c.family === fam && !picks.includes(c.id));
     if (options.length > 0) picks.push(rng.pick(options).id);

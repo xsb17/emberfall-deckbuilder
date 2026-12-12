@@ -26,6 +26,12 @@ export const PALETTE = {
   stone: '#9a8f7d',
   stoneBright: '#d8cbb2',
   stoneDeep: '#5c5344',
+  tide: '#3d8ab0',
+  tideBright: '#7fc4e0',
+  tideDeep: '#1d4257',
+  volt: '#9a6ac9',
+  voltBright: '#e8c85a',
+  voltDeep: '#3d2a5c',
   hp: '#d94f3d',
   hpBg: '#3a1d18',
   block: '#7fa8c9',
@@ -42,6 +48,17 @@ export const FAMILY = {
   ember: { color: PALETTE.ember, bright: PALETTE.emberBright, deep: PALETTE.emberDeep, label: 'Ember' },
   gale: { color: PALETTE.gale, bright: PALETTE.galeBright, deep: PALETTE.galeDeep, label: 'Gale' },
   stone: { color: PALETTE.stone, bright: PALETTE.stoneBright, deep: PALETTE.stoneDeep, label: 'Stone' },
+  tide: { color: PALETTE.tide, bright: PALETTE.tideBright, deep: PALETTE.tideDeep, label: 'Tide' },
+  volt: { color: PALETTE.volt, bright: PALETTE.voltBright, deep: PALETTE.voltDeep, label: 'Volt' },
+};
+
+// Elemental auras an enemy can carry, and the reaction each pair triggers
+// (see combat.js). Fire = Burn, water = Wet, lightning = Shock; Gale
+// swirls an aura to the whole pack, Stone crystallizes it into Block.
+export const AURAS = {
+  burn: { label: 'BURN', glyph: '🔥', color: '#ffd9a8', bg: '#8a3413', edge: '#ffb347' },
+  wet: { label: 'WET', glyph: '💧', color: '#d8f4ff', bg: '#1d4257', edge: '#7fc4e0' },
+  shock: { label: 'SHOCK', glyph: '⚡', color: '#ffe9a8', bg: '#3d2a5c', edge: '#e8c85a' },
 };
 
 // Card and hand layout (logical pixels on the 1280x720 field).

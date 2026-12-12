@@ -163,7 +163,7 @@ export function makeEnemy(id, rng, opts = {}) {
   const dmgBonus = scale.dmg + Math.floor(depth / 4);
   return {
     defId: id, name: def.name, glyph: def.glyph, color: def.color, boss: !!def.boss,
-    hp, maxHp: hp, block: 0, burn: 0, vuln: 0, strength: 0, thorns: 0,
+    hp, maxHp: hp, block: 0, burn: 0, wet: 0, shock: 0, vuln: 0, strength: 0, thorns: 0,
     dmgBonus,
     // Each encounter shuffles the template's move order, so the same creature
     // telegraphs a different sequence next time. The King keeps his pattern,

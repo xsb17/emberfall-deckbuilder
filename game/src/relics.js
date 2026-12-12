@@ -1,8 +1,8 @@
 // Relics: passive treasures earned from elites, treasure rooms and the
 // opening boon. Each one is a small, visible rule change; the combat engine
-// and run logic read them. Nine relics, three leaning to each archetype,
-// several bridging two (block kindles burn, thorns kindle burn, detonation
-// kills heal).
+// and run logic read them. Twelve relics: three leaning to each original
+// archetype, three amplifying elemental reactions, several bridging two
+// systems (block kindles burn, thorns kindle burn, detonation kills heal).
 export const RELICS = {
   ember_charm: {
     id: 'ember_charm', name: 'Ember Charm', glyph: '🔥', family: 'ember',
@@ -39,6 +39,18 @@ export const RELICS = {
   storm_quiver: {
     id: 'storm_quiver', name: 'Storm Quiver', glyph: '🏹', family: 'gale',
     text: 'Attacks that hit multiple times deal +1 damage per hit.',
+  },
+  steam_engine: {
+    id: 'steam_engine', name: 'Steam Engine', glyph: '♨️', family: 'tide',
+    text: 'Vaporize deals 50% more damage.',
+  },
+  powder_keg: {
+    id: 'powder_keg', name: 'Powder Keg', glyph: '🧨', family: 'volt',
+    text: 'Overload deals +4 damage to every enemy.',
+  },
+  cyclone_charm: {
+    id: 'cyclone_charm', name: 'Cyclone Charm', glyph: '🌀', family: 'gale',
+    text: 'Swirl spreads +2 extra aura stacks.',
   },
 };
 

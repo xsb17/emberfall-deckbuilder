@@ -7,17 +7,23 @@
 //      game is sharp on a 2560x1600 display instead of a blurred upscale.
 // Logical field stays 1280x720; zones are registered in logical coords.
 import {
-  W, H, PALETTE, FAMILY, CARD_W, CARD_H, HAND_Y, HAND_SPACING, ENEMY_R,
+  W, H, PALETTE, FAMILY, AURAS, CARD_W, CARD_H, HAND_Y, HAND_SPACING, ENEMY_R,
   HERO_X, HERO_FEET_Y, HERO_Y,
 } from './config.js';
 import { cardStats, CARD_LIST } from './cards.js';
 import { relicDef, RELIC_LIST } from './relics.js';
-import { intentLabel, aliveEnemies, detonatePreview, POWERS } from './combat.js';
+import { intentLabel, aliveEnemies, detonatePreview, reactionPreview, POWERS } from './combat.js';
 import { NODE_LABELS, NODE_GLYPHS, availableNodes, TOTAL_ROOMS } from './map.js';
 import { ENEMY_LIST } from './enemies.js';
 import { isMuted } from './audio.js';
 import { createFx, PIXEL_W, PIXEL_H } from './fx.js';
 import { spriteCanvas, spriteSize, spriteColors, iconCanvas } from './sprites.js';
+// Vendored pixelfx subset (MIT — see THIRD-PARTY-NOTICES.md): the big
+// elemental-reaction effects, composited into the same 320x180 pixel frame.
+import { createFrame, clearFrame, createFx as createPixelfx, composite } from './vendor/pixelfx/core/fx.js';
+import * as pixelfxExplosion from './vendor/pixelfx/fx/explosions/small-explosion.js';
+import * as pixelfxTornado from './vendor/pixelfx/fx/fire/fire-tornado.js';
+import * as pixelfxChain from './vendor/pixelfx/fx/lightning/chain-lightning.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_BOON = 'boon';
@@ -113,7 +119,7 @@ function pill(ctx, x, y, label, opts = {}) {
   return w;
 }
 
-const FAMILY_GLYPH = { ember: '🔥', gale: '🍃', stone: '🗿' };
+const FAMILY_GLYPH = { ember: '🔥', gale: '🍃', stone: '🗿', tide: '💧', volt: '⚡' };
 const CARD_ICON = {
   ember_strike: 'flame', cinder_slash: 'sword', ignite: 'flame', flare_up: 'flame',
   wildfire: 'flame', burnout: 'star', backdraft: 'star', ashen_ward: 'shield',
@@ -126,6 +132,10 @@ const CARD_ICON = {
   bramble_wall: 'thorn', shatter: 'stone', avalanche: 'stone', retaliate: 'thorn',
   heavy_slam: 'stone', stoneskin: 'stone', iron_bloom: 'thorn', bulwark: 'shield',
   second_wind: 'heart',
+  tide_splash: 'drop', soaking_rain: 'drop', riptide: 'drop', mist_veil: 'shield',
+  tidal_wave: 'drop', maelstrom: 'star',
+  spark_strike: 'bolt', static_field: 'bolt', arc_lash: 'bolt',
+  overcharge: 'bolt', thunderclap: 'bolt', tempest: 'star',
 };
 
 // ---- the renderer ------------------------------------------------------------
@@ -141,6 +151,69 @@ export function createRenderer(canvas) {
   pixelCanvas.height = PIXEL_H;
   const pctx = pixelCanvas.getContext('2d');
   pctx.imageSmoothingEnabled = false;
+
+  // Vendored pixelfx effects live in their own 320x180 frame (color +
+  // additive light buffers), composited over the pixel scene each frame.
+  const pixelfxFrame = createFrame(PIXEL_W, PIXEL_H);
+  const pixelfxCanvas = document.createElement('canvas');
+  pixelfxCanvas.width = PIXEL_W;
+  pixelfxCanvas.height = PIXEL_H;
+  const pixelfxCtx = pixelfxCanvas.getContext('2d');
+  const pixelfxImage = typeof ImageData !== 'undefined'
+    ? new ImageData(PIXEL_W, PIXEL_H) : null;
+  const pixelfxLive = [];
+  let pixelfxSeed = 1000;
+  const TORNADO_PALETTES = {
+    burn: undefined, // the effect's own fire ramp
+    wet: ['#122c3d', '#1d4257', '#2a6484', '#3d8ab0', '#7fc4e0', '#b8e4f4', '#d8f4ff', '#ffffff', '#ffffff'],
+    shock: ['#241238', '#3d2a5c', '#5c3d8a', '#9a6ac9', '#c9a8e8', '#e8c85a', '#ffe9a8', '#fff3c8', '#ffffff'],
+  };
+
+  /** Spawn a vendored pixelfx effect at logical coords (x, feetY). */
+  function spawnPixelfx(item) {
+    pixelfxSeed += 17;
+    const px = item.x / 4;
+    const py = item.y / 4;
+    let inst = null;
+    let maxLife = 2;
+    if (item.effect === 'explosion') {
+      inst = createPixelfx(pixelfxExplosion, {
+        x: px, y: py, size: item.size || 0.5, seed: pixelfxSeed, light: 0.9,
+      });
+      maxLife = 1.15; // the blast's best beats; smoke tail is cut
+    } else if (item.effect === 'tornado') {
+      inst = createPixelfx(pixelfxTornado, {
+        x: px, y: py, height: 56, seed: pixelfxSeed, light: 0.85,
+        palette: TORNADO_PALETTES[item.aura || 'burn'],
+      });
+      maxLife = 1.5;
+    } else if (item.effect === 'chain') {
+      inst = createPixelfx(pixelfxChain, {
+        x: px, y: py, seed: pixelfxSeed, light: 0.75,
+      });
+      maxLife = 1.9;
+    }
+    if (inst) pixelfxLive.push({ inst, age: 0, maxLife });
+  }
+
+  function updatePixelfx(dt) {
+    for (let i = pixelfxLive.length - 1; i >= 0; i -= 1) {
+      const live = pixelfxLive[i];
+      live.age += dt;
+      live.inst.update(dt);
+      if (live.age > live.maxLife) live.inst.stop();
+      if (live.inst.done()) pixelfxLive.splice(i, 1);
+    }
+  }
+
+  function drawPixelfx() {
+    if (pixelfxLive.length === 0 || !pixelfxImage) return;
+    clearFrame(pixelfxFrame);
+    for (const live of pixelfxLive) live.inst.draw(pixelfxFrame);
+    composite(pixelfxFrame, pixelfxImage.data, null);
+    pixelfxCtx.putImageData(pixelfxImage, 0, 0);
+    pctx.drawImage(pixelfxCanvas, 0, 0);
+  }
 
   // Crisp scaling: letterbox the canvas CSS box to 16:9 and size the backing
   // store to real device pixels. Input mapping uses the CSS rect, so clicks
@@ -599,20 +672,29 @@ export function createRenderer(canvas) {
       const bw = ctx.measureText(label).width + 26;
       pill(ctx, e.x - bw / 2, nameY + 44, label, { size: 14, color: PALETTE.inkDim });
     }
-    if (e.burn > 0) {
+    // Elemental aura badges: Burn / Wet / Shock stacks, side by side.
+    const auras = ['burn', 'wet', 'shock'].filter((a) => e[a] > 0);
+    if (auras.length > 0) {
       const by = nameY + (bits.length > 0 ? 86 : 62);
-      ctx.save();
-      ctx.shadowColor = 'rgba(232,106,44,0.85)';
-      ctx.shadowBlur = 15;
-      ctx.fillStyle = '#8a3413';
-      rr(ctx, e.x - 50, by - 18, 100, 36, 11);
-      ctx.fill();
-      ctx.restore();
-      ctx.strokeStyle = PALETTE.emberBright;
-      ctx.lineWidth = 2.2;
-      rr(ctx, e.x - 50, by - 18, 100, 36, 11);
-      ctx.stroke();
-      text(ctx, `🔥 BURN ${e.burn}`, e.x, by + 1, 18, '#ffd9a8', 'center', 'bold');
+      const badgeW = 104;
+      const totalW = auras.length * badgeW + (auras.length - 1) * 8;
+      let bx = e.x - totalW / 2;
+      for (const aura of auras) {
+        const def = AURAS[aura];
+        ctx.save();
+        ctx.shadowColor = def.edge;
+        ctx.shadowBlur = 13;
+        ctx.fillStyle = def.bg;
+        rr(ctx, bx, by - 18, badgeW, 36, 11);
+        ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = def.edge;
+        ctx.lineWidth = 2.2;
+        rr(ctx, bx, by - 18, badgeW, 36, 11);
+        ctx.stroke();
+        text(ctx, `${def.glyph} ${def.label} ${e[aura]}`, bx + badgeW / 2, by + 1, 17, def.color, 'center', 'bold');
+        bx += badgeW + 8;
+      }
     }
   }
 
@@ -795,7 +877,17 @@ export function createRenderer(canvas) {
     let hintColor = PALETTE.inkDim;
     if (combat.selected >= 0 && hand[combat.selected]) {
       const sel = cardStats(hand[combat.selected]);
-      if (sel.dmgPerBurn) {
+      const alive = aliveEnemies(combat);
+      let hintTarget = alive[0] || null;
+      if (game.hoverZone && game.hoverZone.action === 'enemy') {
+        const hovered = combat.enemies[game.hoverZone.data];
+        if (hovered && hovered.alive) hintTarget = hovered;
+      }
+      const reaction = reactionPreview(game.run, combat, sel, hintTarget);
+      if (reaction) {
+        hint = reaction.text;
+        hintColor = PALETTE.emberBright;
+      } else if (sel.dmgPerBurn) {
         const preview = detonatePreviewFor(sel);
         if (preview) {
           hint = `💥 Burnout will detonate ${preview.target.name}: ${preview.burn} Burn → ${preview.dmg} damage, clears Burn${preview.stagger ? ' — and STAGGERS its charging attack!' : ''}. Click an enemy to detonate.`;
@@ -993,10 +1085,12 @@ export function createRenderer(canvas) {
     displayText(ctx, 'E X P E D I T I O N', 640, 216, 34, PALETTE.ink);
     text(ctx, 'A lone ember-keeper crosses the cursed ash-waste to dethrone the Ashen King.',
       640, 262, 18, PALETTE.ink, 'center', 'bold');
-    displayText(ctx, 'Stack Burn  →  DETONATE  →  stagger their biggest attack', 640, 300, 21, PALETTE.emberBright);
+    displayText(ctx, 'Stack Burn  →  DETONATE  →  stagger their biggest attack', 640, 292, 21, PALETTE.emberBright);
+    displayText(ctx, '🔥+⚡ OVERLOAD   🔥+💧 VAPORIZE   ⚡+💧 ELECTRO-CHARGED   🍃 SWIRL   🗿 CRYSTALLIZE',
+      640, 322, 16, PALETTE.ink);
     const features = [
       `🂡 ${CARD_LIST.length} CARDS`, `⚔ ${ENEMY_LIST.length} FOE KINDS`,
-      `🏆 ${RELIC_LIST.length} RELICS`, '🗺 2 FLOORS', '🔥 3 ARCHETYPES',
+      `🏆 ${RELIC_LIST.length} RELICS`, '🗺 2 FLOORS', '✦ 5 ELEMENTS',
     ];
     ctx.font = 'bold 15px Georgia, serif';
     const widths = features.map((f) => ctx.measureText(f).width + 28);
@@ -1093,7 +1187,7 @@ export function createRenderer(canvas) {
       pill(ctx, 640 - rw / 2, 468, label, { size: 17, color: PALETTE.gold, edge: PALETTE.gold });
     }
     button(556, 532, 168, 50, 'Skip  [S]', 'reward-skip', null, { size: 18 });
-    text(ctx, `YOUR DECK (${run.deck.length}) — ${CARD_LIST.length} cards across Ember, Gale and Stone; build around a payoff, then feed it.`,
+    text(ctx, `YOUR DECK (${run.deck.length}) — ${CARD_LIST.length} cards, 5 elements; pair auras for reactions: Overload, Vaporize, Electro-Charged, Swirl, Crystallize.`,
       640, 612, 14.5, PALETTE.inkDim, 'center', 'bold');
     const miniW = 46;
     const miniGap = 7;
@@ -1188,6 +1282,7 @@ export function createRenderer(canvas) {
       ['Rooms cleared', `${s.roomsCleared}`],
       ['Foes slain', `${s.kills}`],
       ['Cards played', `${s.cardsPlayed}`],
+      ['Reactions triggered', `${s.reactions || 0}`],
       ['Damage taken', `${s.damageTaken}`],
       ['Relics gathered', `${run.relics.length} / ${RELIC_LIST.length}`],
       ['Deck size', `${run.deck.length} cards`],
@@ -1231,6 +1326,7 @@ export function createRenderer(canvas) {
       drawKeeperPixel(t, { x: 150, feetY: 660, h: 54 });
     }
     fx.draw(pctx);
+    drawPixelfx();
   }
 
   function draw(game, t) {
@@ -1270,6 +1366,8 @@ export function createRenderer(canvas) {
       const combat = game.combat;
       for (const e of combat.enemies) {
         if (e.alive && e.burn > 0) fx.burnAura(e.x, e.y, e.burn, dt);
+        if (e.alive && e.wet > 0) fx.wetAura(e.x, e.y, e.wet, dt);
+        if (e.alive && e.shock > 0) fx.shockAura(e.x, e.y, e.shock, dt);
         if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 5);
         if (e.kx) e.kx *= Math.max(0, 1 - dt * 9);
         if (e.lunge > 0) e.lunge = Math.max(0, e.lunge - dt * 3.2);
@@ -1283,6 +1381,7 @@ export function createRenderer(canvas) {
       if (cardFlights[i].t >= cardFlights[i].dur) cardFlights.splice(i, 1);
     }
     fx.update(dt);
+    updatePixelfx(dt);
   }
 
   /** Turn engine effect requests into particle spawns. */
@@ -1318,6 +1417,15 @@ export function createRenderer(canvas) {
         case 'death':
           fx.dissolve(item.x, item.y, { colors: spriteColors(item.defId) });
           break;
+        case 'steam':
+          fx.steam(item.x, item.y);
+          break;
+        case 'crystal':
+          fx.crystal(item.x, item.y, { ramp: item.ramp });
+          break;
+        case 'pixelfx':
+          spawnPixelfx(item);
+          break;
         default:
           break;
       }
@@ -1325,7 +1433,7 @@ export function createRenderer(canvas) {
   }
 
   return {
-    draw, update, drainFx, cardPlayed, zones, fx,
+    draw, update, drainFx, cardPlayed, zones, fx, spawnPixelfx,
     get handRects() { return lastHandRects; },
   };
 }

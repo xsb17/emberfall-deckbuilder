@@ -28,8 +28,17 @@ export function autopilotTurn(run, combat) {
       let score = 0;
       const maxBurn = alive.reduce((m, e) => Math.max(m, e.burn), 0);
       const totalBurn = alive.reduce((s, e) => s + e.burn, 0);
+      const maxWet = alive.reduce((m, e) => Math.max(m, e.wet), 0);
+      const maxShock = alive.reduce((m, e) => Math.max(m, e.shock), 0);
+      // A reaction is on the board if some foe carries a foreign aura.
+      const applied = card.burn || card.burnOnHit ? 'burn'
+        : card.wet ? 'wet' : card.shock || card.shockOnHit ? 'shock' : null;
+      const reactionReady = applied && alive.some((e) =>
+        ['burn', 'wet', 'shock'].some((a) => a !== applied && e[a] >= 2));
       if (card.power) score = 46;
       else if (card.dmgPerBurn) score = maxBurn >= 5 ? 78 : maxBurn >= 3 ? 34 : 6;
+      else if (card.dmgPerWet) score = maxWet >= 5 ? 78 : maxWet >= 3 ? 34 : 6;
+      else if (card.dmgPerShock) score = maxShock >= 5 ? 78 : maxShock >= 3 ? 34 : 6;
       else if (card.dmgPerBurnAll) score = totalBurn >= 9 ? 76 : totalBurn >= 6 ? 40 : 8;
       else if (card.draw || card.energy) score = 52;
       else if (card.dmgEqBlock) score = combat.block >= 8 ? 62 : 10;
@@ -37,10 +46,17 @@ export function autopilotTurn(run, combat) {
         score = 30 + (card.dmg || 0) * (card.hits || 1) + (card.burnOnHit ? 4 : 0);
         if (card.killEnergy && alive.some((e) => e.hp <= (card.dmg || 0))) score = 72;
         if (card.dmgEqThorns) score += combat.thorns * 3;
+        if (reactionReady) score += 38; // Overload / Vaporize / Electro-Charged
+        if (card.family === 'gale' && alive.some((e) => e.burn + e.wet + e.shock >= 2)) score += 22; // Swirl
+        if (card.family === 'stone' && alive.some((e) => e.burn + e.wet + e.shock >= 2)) score += 12; // Crystallize
       } else if (card.block || card.thorns) {
         score = incoming > combat.block + 4 ? 58 : 24;
         if (card.thorns) score += 4;
-      } else if (card.burn || card.burnAll || card.vuln) score = 36;
+        if (reactionReady) score += 30;
+      } else if (card.burn || card.burnAll || card.wet || card.wetAll
+        || card.shock || card.shockAll || card.vuln) {
+        score = reactionReady ? 74 : 36;
+      }
       else if (card.heal) score = run.hp < run.maxHp * 0.55 ? 44 : 2;
       if (score > bestScore) { bestScore = score; bestIndex = i; }
     }
@@ -48,7 +64,15 @@ export function autopilotTurn(run, combat) {
     const card = cardStats(hand[bestIndex]);
     let target = 0;
     if (alive.length > 0) {
+      const applied = card.burn || card.burnOnHit ? 'burn'
+        : card.wet ? 'wet' : card.shock || card.shockOnHit ? 'shock' : null;
+      const foreignIdx = applied
+        ? alive.findIndex((e) => ['burn', 'wet', 'shock'].some((a) => a !== applied && e[a] >= 2))
+        : -1;
       if (card.dmgPerBurn) target = alive.reduce((best, e, i) => (e.burn > alive[best].burn ? i : best), 0);
+      else if (card.dmgPerWet) target = alive.reduce((best, e, i) => (e.wet > alive[best].wet ? i : best), 0);
+      else if (card.dmgPerShock) target = alive.reduce((best, e, i) => (e.shock > alive[best].shock ? i : best), 0);
+      else if (foreignIdx >= 0) target = foreignIdx;
       else target = alive.reduce((best, e, i) => (e.hp < alive[best].hp ? i : best), 0);
     }
     const res = playCard(run, combat, bestIndex, target);
@@ -76,8 +100,8 @@ function stageRun(run, startRun) {
   startRun(run);
   run.relics = ['ember_charm', 'cinder_refund', 'storm_quiver'];
   run.deck.push(
-    makeCard('backdraft'), makeCard('cinder_gale'), makeCard('flurry'),
-    makeCard('ember_plate', true),
+    makeCard('backdraft'), makeCard('cinder_gale'), makeCard('soaking_rain'),
+    makeCard('static_field'), makeCard('ember_plate', true),
   );
   run.hp = 54;
   run.stats.kills = 11;
@@ -125,8 +149,8 @@ export function stageShot(name, run, startRun, enterNode) {
     run.map.currentId = run.map.columns[2][0].id;
     run.map.currentCol = 2;
     run.reward = {
-      cards: [makeCard('backdraft', true), makeCard('momentum'), makeCard('avalanche')],
-      relic: 'storm_quiver',
+      cards: [makeCard('maelstrom'), makeCard('thunderclap', true), makeCard('avalanche')],
+      relic: 'powder_keg',
       elite: true,
     };
     run.screen = 'reward';
@@ -150,9 +174,10 @@ export function stageShot(name, run, startRun, enterNode) {
     run.screen = 'victory';
     return 'victory';
   }
-  // Cover: a floor-2 pack battle at the detonate moment — three foes the
-  // hard pool genuinely fields, Burn stacked, Backdraft selected, and the
-  // middle foe's Burn already going up (main.js spawns the explosion).
+  // Cover: a floor-2 pack battle at the Overload moment — three foes the
+  // hard pool genuinely fields, auras stacked (Wet / Shock / Burn), the
+  // brute's Shock just detonated by fire (main.js spawns the pixelfx
+  // explosion), Spark Strike selected for the next reaction.
   stageRun(run, startRun);
   run.act = 2;
   run.map = generateMap(run.rng, 2);
@@ -176,12 +201,11 @@ export function stageShot(name, run, startRun, enterNode) {
     e.y = 238;
   });
   const [wraith, brute, imp] = combat.enemies;
-  wraith.burn = 6;
+  wraith.wet = 4;
   wraith.hp = Math.max(8, wraith.hp - 9);
-  brute.burn = 10;
-  brute.hp = Math.max(14, brute.hp - 17);
-  brute.telegraph = { kind: 'big', dmg: 15, hits: 1 };
-  brute.block = 8;
+  brute.shock = 2; // leftover charge after the Overload consumed the rest
+  brute.hp = Math.max(14, brute.hp - 21);
+  brute.block = 0;
   imp.burn = 5;
   imp.vuln = 1;
   combat.block = 9;
@@ -189,21 +213,23 @@ export function stageShot(name, run, startRun, enterNode) {
   combat.powers = { momentum: true };
   combat.energy = combat.energyMax;
   combat.log = [
-    'Cinder Gale sets the brute alight.',
-    'Ashfall rains over the whole pack.',
-    'Rust Brute raises its fists...',
+    'Soaking Rain drenches the wraith.',
+    'OVERLOAD! Rust Brute explodes for 11 damage to all enemies.',
+    'Rust Brute is staggered out of its charge!',
   ];
   combat.floats = [
-    { x: imp.x - 54, y: 156, text: '-5 burn', color: '#e86a2c', life: 0.92, size: 21 },
-    { x: wraith.x + 30, y: 164, text: '-12', color: '#ffb347', life: 0.85, size: 24 },
+    { x: brute.x, y: 110, text: '💥 OVERLOAD!', color: '#ffb347', life: 0.95, size: 30 },
+    { x: brute.x, y: 142, text: 'STAGGERED!', color: '#ffb347', life: 0.9, size: 27 },
+    { x: imp.x - 54, y: 156, text: '-11', color: '#ffb347', life: 0.92, size: 24 },
+    { x: wraith.x + 30, y: 164, text: '-11', color: '#ffb347', life: 0.85, size: 24 },
   ];
   combat.piles.hand = [
-    makeCard('backdraft'), makeCard('flurry'), makeCard('cinder_gale'),
+    makeCard('tide_splash'), makeCard('spark_strike'), makeCard('cinder_gale'),
     makeCard('bramble_wall'), makeCard('burnout', true),
   ];
   combat.piles.draw = combat.piles.draw.slice(0, 4);
-  combat.piles.discard = [makeCard('guard'), makeCard('ember_strike'), makeCard('slipstream')];
-  combat.selected = 4; // Burnout+ selected: detonate preview + arc
+  combat.piles.discard = [makeCard('guard'), makeCard('ember_strike'), makeCard('static_field')];
+  combat.selected = 1; // Spark Strike selected: Electro-Charged preview vs the Wet wraith
   run.screen = 'combat';
   return 'combat';
 }
@@ -295,10 +321,51 @@ export function selfTest(run, startRun, enterNode) {
     for (const enemy of ENEMY_LIST) {
       if (!enemy.moves || enemy.moves.length === 0) failures.push(`enemy ${enemy.id}: no moves`);
     }
-    if (RELIC_LIST.length < 9) failures.push('expected at least 9 relics');
-    // 4. The starter deck can detonate in battle 1.
+    if (RELIC_LIST.length < 12) failures.push('expected at least 12 relics');
+    if (CARD_LIST.length < 52) failures.push('expected at least 52 cards');
+    // 4. The starter deck can detonate — and react — in battle 1.
     startRun(run, 7);
     if (!run.deck.some((c) => c.id === 'burnout')) failures.push('starter deck has no Burnout');
+    if (!run.deck.some((c) => c.id === 'tide_splash')) failures.push('starter deck has no Tide card');
+    if (!run.deck.some((c) => c.id === 'spark_strike')) failures.push('starter deck has no Volt card');
+    // 5. Elemental reactions fire: Overload, Vaporize, Electro-Charged,
+    // Swirl and Crystallize each trigger once in a staged combat.
+    startRun(run, 11);
+    const combat = startCombat(run, 'hard', 8);
+    run.combat = combat;
+    combat.enemies = [
+      makeEnemy('ash_wraith', run.rng, { tier: 'hard', depth: 8 }),
+      makeEnemy('cinder_imp', run.rng, { tier: 'hard', depth: 8 }),
+    ];
+    combat.enemies.forEach((e, i) => { e.x = [700, 980][i]; e.y = 238; });
+    const [a, b] = combat.enemies;
+    if (a && b) {
+      a.hp = 999; a.maxHp = 999;
+      b.hp = 999; b.maxHp = 999;
+      combat.energy = 99;
+      combat.piles.hand = [
+        makeCard('spark_strike'), makeCard('cinder_slash'),
+        makeCard('tide_splash'), makeCard('cinder_slash'),
+        makeCard('soaking_rain'), makeCard('spark_strike'),
+        makeCard('quick_cut'), makeCard('heavy_slam'),
+      ];
+      const hpBefore = b.hp;
+      playCard(run, combat, 0, 0); // Shock on a
+      playCard(run, combat, 0, 0); // Fire on Shock -> OVERLOAD hits b too
+      if (b.hp >= hpBefore) failures.push('Overload did not splash the pack');
+      playCard(run, combat, 0, 0); // Wet on a
+      const aHp = a.hp;
+      playCard(run, combat, 0, 0); // Fire on Wet -> VAPORIZE
+      if (a.hp >= aHp - 10) failures.push('Vaporize did not burst');
+      playCard(run, combat, 0, 0); // Wet on all
+      playCard(run, combat, 0, 0); // Shock on Wet -> ELECTRO-CHARGED
+      if (a.shock <= 0) failures.push('Electro-Charged left no Shock');
+      playCard(run, combat, 0, 0); // Gale attack -> SWIRL spreads Shock to b
+      if (b.shock <= 0) failures.push('Swirl did not spread the aura');
+      const blockBefore = combat.block;
+      playCard(run, combat, 0, 1); // Stone attack on b -> CRYSTALLIZE its Shock
+      if (combat.block <= blockBefore) failures.push('Crystallize granted no Block');
+    }
   } catch (err) {
     failures.push(`exception: ${err && err.message ? err.message : String(err)}`);
   }

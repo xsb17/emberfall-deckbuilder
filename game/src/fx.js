@@ -24,6 +24,9 @@ export const RAMPS = {
   gold: ['#574208', '#8a6a10', '#c29a1e', '#e8c85a', '#ffe9a8'],
   ash: ['#241a14', '#3a2c22', '#57463a', '#7d6a58', '#a89480'],
   frost: ['#16303d', '#245a73', '#3d8ab0', '#7fc4e0', '#d8f4ff'],
+  tide: ['#122c3d', '#1d4257', '#2a6484', '#3d8ab0', '#7fc4e0', '#d8f4ff'],
+  volt: ['#241238', '#3d2a5c', '#5c3d8a', '#9a6ac9', '#c9a8e8', '#ffe9a8'],
+  steam: ['#5a6468', '#8a9498', '#b8c4c8', '#e4eef2', '#ffffff'],
 };
 
 function makeRng(seed) {
@@ -198,6 +201,68 @@ export function createFx(seed = 1234567) {
       spawnParticle(x, y, (rand() - 0.5) * 4, -(15 + rand() * 17),
         0.42 + rand() * 0.4, rand() < 0.35 ? 2 : 1, 'ember',
         { grav: -22, drag: 0.8, glow: true, sway: 9 });
+    }
+  }
+
+  /** A Vaporize steam burst: white vapour billowing up and out. */
+  function steam(lx, ly) {
+    const x = px(lx); const y = px(ly);
+    for (let i = 0; i < 42; i += 1) {
+      const a = rand() * Math.PI * 2;
+      const v = 8 + rand() * 20;
+      spawnParticle(
+        x + (rand() - 0.5) * 16, y + (rand() - 0.5) * 18,
+        Math.cos(a) * v, Math.sin(a) * v - 16,
+        0.7 + rand() * 0.8, rand() < 0.4 ? 3 : 2, 'steam',
+        { grav: -26, drag: 1.8, glow: rand() < 0.3, sway: 8 },
+      );
+    }
+    burst(lx, ly, { count: 16, speed: 26, life: 0.5, ramp: 'tide' });
+    rings.push({ x, y, r: 3, vr: 62, life: 0.4, maxLife: 0.4, ramp: RAMPS.steam, width: 2 });
+  }
+
+  /** Crystallize: aura-coloured shards fly from foe to keeper. */
+  function crystal(lx, ly, opts = {}) {
+    const x = px(lx); const y = px(ly);
+    for (let i = 0; i < 22; i += 1) {
+      spawnParticle(
+        x + (rand() - 0.5) * 22, y + (rand() - 0.5) * 26,
+        -26 - rand() * 26, -14 - rand() * 18,
+        0.55 + rand() * 0.4, rand() < 0.35 ? 2 : 1, opts.ramp ?? 'stone',
+        { grav: 30, drag: 0.7, glow: true },
+      );
+    }
+    rings.push({ x, y, r: 2, vr: 40, life: 0.45, maxLife: 0.45, ramp: RAMPS[opts.ramp ?? 'stone'], width: 1 });
+  }
+
+  /** Drips and mist around a Wet foe; call every frame. */
+  function wetAura(lx, ly, stacks, dt) {
+    let n = Math.min(30, 6 + stacks * 3.5) * dt;
+    while (n > 0) {
+      if (n < 1 && rand() > n) break;
+      n -= 1;
+      spawnParticle(
+        px(lx) + (rand() - 0.5) * 26, px(ly) - 12 + rand() * 8,
+        (rand() - 0.5) * 3, 12 + rand() * 16,
+        0.5 + rand() * 0.5, 1, 'tide',
+        { grav: 55, drag: 0.4, glow: rand() < 0.4 },
+      );
+    }
+  }
+
+  /** Crackling sparks around a Shocked foe; call every frame. */
+  function shockAura(lx, ly, stacks, dt) {
+    let n = Math.min(38, 8 + stacks * 4) * dt;
+    while (n > 0) {
+      if (n < 1 && rand() > n) break;
+      n -= 1;
+      const a = rand() * Math.PI * 2;
+      spawnParticle(
+        px(lx) + Math.cos(a) * (8 + rand() * 10), px(ly) + Math.sin(a) * (10 + rand() * 12),
+        (rand() - 0.5) * 34, (rand() - 0.5) * 34,
+        0.14 + rand() * 0.22, 1, 'volt',
+        { grav: 0, drag: 2.4, glow: true, flicker: 0.7 },
+      );
     }
   }
 
@@ -379,7 +444,8 @@ export function createFx(seed = 1234567) {
 
   return {
     burst, explosion, slash, projectile, shield, motes, dissolve,
-    burnAura, ambient, ring, update, draw, clear,
+    burnAura, wetAura, shockAura, steam, crystal, ambient, ring,
+    update, draw, clear,
     get count() { return particles.length; },
   };
 }
