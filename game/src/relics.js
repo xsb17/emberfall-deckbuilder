@@ -46,7 +46,7 @@ export const RELICS = {
   },
   powder_keg: {
     id: 'powder_keg', name: 'Powder Keg', glyph: '🧨', family: 'volt',
-    text: 'Overload deals +4 damage to every enemy.',
+    text: 'Overload deals +10 damage to every enemy.',
   },
   cyclone_charm: {
     id: 'cyclone_charm', name: 'Cyclone Charm', glyph: '🌀', family: 'gale',

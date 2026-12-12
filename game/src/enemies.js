@@ -159,7 +159,10 @@ export function makeEnemy(id, rng, opts = {}) {
   const tier = opts.tier || 'normal';
   const scale = TIER_SCALE[tier] || TIER_SCALE.normal;
   const depth = opts.depth || 0;
-  const hpMult = scale.hp * (1 + 0.028 * depth);
+  // Rev10: player damage roughly doubled, so foes are sturdier —
+  // normals +10%; elites and the King far sturdier (x2.6) so the
+  // bigger numbers still have targets, on top of depth scaling.
+  const hpMult = scale.hp * (def.elite || def.boss ? 2.6 : 1.1) * (1 + 0.028 * depth);
   const hp = Math.round(rng.int(def.hp[0], def.hp[1]) * hpMult);
   const dmgBonus = scale.dmg + Math.floor(depth / 5);
   return {
@@ -235,18 +238,24 @@ export function rollEncounter(rng, tier, depth = 0) {
   const pool = POOLS[tier] || POOLS.normal;
   let count = 1;
   const roll = rng.next();
-  if (depth >= 3 && roll < 0.42) count = 3;
+  // Late rooms field four-foe packs — more targets for splash, reactions
+  // and overflow to chew through.
+  if (depth >= 8 && roll < 0.34) count = 4;
+  else if (depth >= 3 && roll < 0.42) count = 3;
   else if (depth >= 1 ? roll < 0.72 : roll < 0.3) count = 2;
   const ids = [];
   const shuffled = rng.shuffle(pool.slice());
   for (let i = 0; i < count; i += 1) ids.push(shuffled[i % shuffled.length]);
-  const pack = count === 3;
-  return ids.map((id) => {
+  const packMult = count === 4 ? 0.75 : count === 3 ? 0.62 : 1;
+  return ids.map((id, i) => {
     const enemy = makeEnemy(id, rng, { tier, depth });
-    if (pack) {
-      enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * 0.62));
+    if (packMult < 1) {
+      enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * packMult));
       enemy.hp = enemy.maxHp;
     }
+    // Deep packs are led by an affixed variant: a beefy anchor that
+    // survives the first blast and begs for a detonation.
+    if (depth >= 8 && count >= 3 && i === 0) applyVariant(enemy, rng.pick(AFFIXES), 1.85);
     return enemy;
   });
 }

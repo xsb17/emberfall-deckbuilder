@@ -10,7 +10,7 @@ import { cardStats } from './cards.js';
 export const SIGILS = {
   crit_splash: {
     id: 'crit_splash', name: 'Blast Sigil', glyph: '💥', family: 'ember',
-    text: 'Your attack cards can CRIT (25%): +50% damage, splashing half of it to every other foe.',
+    text: 'Crit chance 15% → 35%: crits deal +50% damage and splash the FULL hit to every other foe (baseline crits splash 40%).',
   },
   resonance: {
     id: 'resonance', name: 'Resonance Sigil', glyph: '🌀', family: 'gale',

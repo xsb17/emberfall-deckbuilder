@@ -13,7 +13,7 @@ import {
 import { cardStats, CARD_LIST, PAYOFF_IDS } from './cards.js';
 import { relicDef, RELIC_LIST } from './relics.js';
 import { sigilDef, keeperLevel } from './sigils.js';
-import { intentLabel, aliveEnemies, detonatePreview, reactionPreview, POWERS } from './combat.js';
+import { intentLabel, aliveEnemies, detonatePreview, reactionPreview, POWERS, chainBonus } from './combat.js';
 import { NODE_LABELS, NODE_GLYPHS, availableNodes, TOTAL_ROOMS } from './map.js';
 import { ENEMY_LIST } from './enemies.js';
 import { isMuted } from './audio.js';
@@ -1001,7 +1001,7 @@ export function createRenderer(canvas) {
         : combat.tier === 'elite' ? '💀 ELITE BATTLE' : '⚔ BATTLE';
     const reactionCount = game.run.stats.reactions || 0;
     const bannerLabel = `${banner} • Turn ${combat.turn}`
-      + ((combat.chain || 0) >= 2 ? ` • 🔥 CHAIN x${combat.chain}` : '')
+      + ((combat.chain || 0) >= 2 ? ` • 🔥 CHAIN x${combat.chain} (+${Math.round((chainBonus(combat) - 1) * 100)}% reactions)` : '')
       + (reactionCount > 0 ? ` • ⚡ Reactions ×${reactionCount}` : '');
     // Cap the banner at x=498 so it never slides under the first foe's
     // intent bubble (leftmost bubble starts at x=506 in a 3-foe pack).

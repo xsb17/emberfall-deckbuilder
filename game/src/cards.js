@@ -13,6 +13,7 @@
 //
 // Fields:
 //   dmg / hits / all      attack damage, number of hits, hits all enemies
+//   splash                fraction of total damage splashed to other foes
 //   block                 block gained
 //   burn / burnAll        burn applied to target / all enemies
 //   wet / wetAll          wet applied to target / all enemies
@@ -38,13 +39,13 @@
 //   exhaust               the card exhausts instead of going to discard
 export const CARDS = {
   // ---- Ember: burn, then detonate ----
-  ember_strike: { id: 'ember_strike', name: 'Ember Strike', cost: 1, type: 'attack', family: 'ember', dmg: 6, text: 'Deal 6 damage.', up: { dmg: 3 } },
-  cinder_slash: { id: 'cinder_slash', name: 'Cinder Slash', cost: 1, type: 'attack', family: 'ember', dmg: 4, burn: 3, text: 'Deal 4 damage. Apply 3 Burn.', up: { dmg: 2, burn: 2 } },
+  ember_strike: { id: 'ember_strike', name: 'Ember Strike', cost: 1, type: 'attack', family: 'ember', dmg: 13, splash: 0.65, text: 'Deal 13 damage. Splash 65%.', up: { dmg: 6 } },
+  cinder_slash: { id: 'cinder_slash', name: 'Cinder Slash', cost: 1, type: 'attack', family: 'ember', dmg: 8, splash: 0.65, burn: 3, text: 'Deal 8 damage. Apply 3 Burn. Splash 65%.', up: { dmg: 4, burn: 2 } },
   ignite: { id: 'ignite', name: 'Ignite', cost: 1, type: 'skill', family: 'ember', burn: 6, text: 'Apply 6 Burn.', up: { burn: 3 } },
   flare_up: { id: 'flare_up', name: 'Flare Up', cost: 0, type: 'skill', family: 'ember', burn: 2, text: 'Apply 2 Burn.', up: { burn: 2 } },
-  wildfire: { id: 'wildfire', name: 'Wildfire', cost: 2, type: 'attack', family: 'ember', dmg: 8, burn: 4, all: true, text: 'Deal 8 damage and apply 4 Burn to ALL enemies.', up: { dmg: 3, burn: 2 } },
-  burnout: { id: 'burnout', name: 'Burnout', cost: 1, type: 'attack', family: 'ember', dmgPerBurn: 2, clearBurn: true, text: 'Detonate: deal 2x the target\'s Burn. Clear its Burn. Staggers a charging foe.', up: { dmgPerBurn: 1 } },
-  backdraft: { id: 'backdraft', name: 'Backdraft', cost: 2, type: 'attack', family: 'ember', dmgPerBurnAll: 1, clearBurn: true, all: true, text: 'Detonate ALL enemies: each takes damage equal to its Burn. Clear all Burn.', up: { dmgPerBurnAll: 1 } },
+  wildfire: { id: 'wildfire', name: 'Wildfire', cost: 2, type: 'attack', family: 'ember', dmg: 22, burn: 4, all: true, text: 'Deal 22 damage and apply 4 Burn to ALL enemies.', up: { dmg: 8, burn: 2 } },
+  burnout: { id: 'burnout', name: 'Burnout', cost: 1, type: 'attack', family: 'ember', dmgPerBurn: 4, clearBurn: true, text: 'Detonate: deal 4x the target\'s Burn. Clear its Burn. Staggers a charging foe.', up: { dmgPerBurn: 2 } },
+  backdraft: { id: 'backdraft', name: 'Backdraft', cost: 2, type: 'attack', family: 'ember', dmgPerBurnAll: 3, clearBurn: true, all: true, text: 'Detonate ALL enemies: each takes 3x its Burn. Clear all Burn.', up: { dmgPerBurnAll: 2 } },
   ashen_ward: { id: 'ashen_ward', name: 'Ashen Ward', cost: 1, type: 'skill', family: 'ember', blockEqBurn: true, text: 'Gain Block equal to total Burn on all enemies.', up: { cost: 0 } },
   emberheart: { id: 'emberheart', name: 'Emberheart', cost: 2, type: 'power', family: 'ember', power: 'emberheart', text: 'Power: Burn you apply is increased by 1.', up: { cost: 1 } },
   pyre: { id: 'pyre', name: 'Pyre', cost: 2, type: 'power', family: 'ember', power: 'pyre', text: 'Power: At the end of your turn, apply 2 Burn to ALL enemies.', up: { cost: 1 } },
@@ -52,21 +53,21 @@ export const CARDS = {
   ember_plate: { id: 'ember_plate', name: 'Ember Plate', cost: 1, type: 'skill', family: 'ember', block: 6, burnAll: 2, text: 'Gain 6 Block. Apply 2 Burn to ALL enemies.', up: { block: 3, burnAll: 1 } },
 
   // ---- Gale: flurry, draw, energy chains ----
-  quick_cut: { id: 'quick_cut', name: 'Quick Cut', cost: 0, type: 'attack', family: 'gale', dmg: 3, text: 'Deal 3 damage.', up: { dmg: 2 } },
-  gust: { id: 'gust', name: 'Gust', cost: 1, type: 'attack', family: 'gale', dmg: 5, draw: 1, text: 'Deal 5 damage. Draw 1 card.', up: { dmg: 3 } },
+  quick_cut: { id: 'quick_cut', name: 'Quick Cut', cost: 0, type: 'attack', family: 'gale', dmg: 6, text: 'Deal 6 damage.', up: { dmg: 4 } },
+  gust: { id: 'gust', name: 'Gust', cost: 1, type: 'attack', family: 'gale', dmg: 11, splash: 0.65, draw: 1, text: 'Deal 11 damage. Draw 1 card. Splash 65%.', up: { dmg: 6 } },
   tailwind: { id: 'tailwind', name: 'Tailwind', cost: 1, type: 'skill', family: 'gale', energy: 2, text: 'Gain 2 Energy.', up: { energy: 1 } },
-  twin_gale: { id: 'twin_gale', name: 'Twin Gale', cost: 1, type: 'attack', family: 'gale', dmg: 3, hits: 2, text: 'Deal 3 damage twice.', up: { dmg: 1 } },
-  flurry: { id: 'flurry', name: 'Flurry', cost: 1, type: 'attack', family: 'gale', dmg: 2, hits: 3, text: 'Deal 2 damage 3 times.', up: { dmg: 1 } },
-  cinder_gale: { id: 'cinder_gale', name: 'Cinder Gale', cost: 1, type: 'attack', family: 'gale', dmg: 3, hits: 2, burnOnHit: 1, text: 'Deal 3 damage twice. Each hit applies 1 Burn.', up: { dmg: 1, burnOnHit: 1 } },
+  twin_gale: { id: 'twin_gale', name: 'Twin Gale', cost: 1, type: 'attack', family: 'gale', dmg: 6, hits: 3, text: 'Deal 6 damage 3 times.', up: { dmg: 2 } },
+  flurry: { id: 'flurry', name: 'Flurry', cost: 1, type: 'attack', family: 'gale', dmg: 4, hits: 4, text: 'Deal 4 damage 4 times.', up: { dmg: 2 } },
+  cinder_gale: { id: 'cinder_gale', name: 'Cinder Gale', cost: 1, type: 'attack', family: 'gale', dmg: 6, hits: 3, burnOnHit: 1, text: 'Deal 6 damage 3 times. Each hit applies 1 Burn.', up: { dmg: 2, burnOnHit: 1 } },
   expose: { id: 'expose', name: 'Expose', cost: 1, type: 'skill', family: 'gale', vuln: 2, text: 'Apply 2 Vulnerable.', up: { vuln: 1 } },
   slipstream: { id: 'slipstream', name: 'Slipstream', cost: 0, type: 'skill', family: 'gale', draw: 2, text: 'Draw 2 cards.', up: { draw: 1 } },
-  galeforce: { id: 'galeforce', name: 'Galeforce', cost: 2, type: 'attack', family: 'gale', dmg: 9, text: 'Deal 9 damage.', up: { dmg: 4 } },
-  razor_wind: { id: 'razor_wind', name: 'Razor Wind', cost: 2, type: 'attack', family: 'gale', dmg: 4, hits: 2, vuln: 1, text: 'Deal 4 damage twice. Apply 1 Vulnerable.', up: { dmg: 2 } },
-  finisher: { id: 'finisher', name: 'Finisher', cost: 1, type: 'attack', family: 'gale', dmg: 7, killEnergy: 2, killDraw: 1, text: 'Deal 7 damage. If it kills, gain 2 Energy and draw 1 card.', up: { dmg: 3 } },
-  storm_surge: { id: 'storm_surge', name: 'Storm Surge', cost: 3, type: 'attack', family: 'gale', dmg: 14, all: true, text: 'Deal 14 damage to ALL enemies.', up: { dmg: 5 } },
+  galeforce: { id: 'galeforce', name: 'Galeforce', cost: 2, type: 'attack', family: 'gale', dmg: 19, splash: 0.65, text: 'Deal 19 damage. Splash 65%.', up: { dmg: 8 } },
+  razor_wind: { id: 'razor_wind', name: 'Razor Wind', cost: 2, type: 'attack', family: 'gale', dmg: 8, hits: 3, vuln: 1, text: 'Deal 8 damage 3 times. Apply 1 Vulnerable.', up: { dmg: 4 } },
+  finisher: { id: 'finisher', name: 'Finisher', cost: 1, type: 'attack', family: 'gale', dmg: 15, splash: 0.65, killEnergy: 2, killDraw: 1, text: 'Deal 15 damage. If it kills, gain 2 Energy and draw 1 card. Splash 65%.', up: { dmg: 6 } },
+  storm_surge: { id: 'storm_surge', name: 'Storm Surge', cost: 3, type: 'attack', family: 'gale', dmg: 38, all: true, text: 'Deal 38 damage to ALL enemies.', up: { dmg: 14 } },
   momentum: { id: 'momentum', name: 'Momentum', cost: 1, type: 'power', family: 'gale', power: 'momentum', text: 'Power: Your attacks deal +1 damage for each other attack played this turn (max +3).', up: { cost: 0 } },
   kindling: { id: 'kindling', name: 'Kindling', cost: 1, type: 'power', family: 'gale', power: 'kindling', text: 'Power: At the start of your turn, apply 3 Burn to all enemies.', up: { cost: 0 } },
-  crosswind: { id: 'crosswind', name: 'Crosswind', cost: 1, type: 'attack', family: 'gale', dmg: 4, draw: 1, vuln: 1, text: 'Deal 4 damage. Apply 1 Vulnerable. Draw 1 card.', up: { dmg: 2, vuln: 1 } },
+  crosswind: { id: 'crosswind', name: 'Crosswind', cost: 1, type: 'attack', family: 'gale', dmg: 8, draw: 1, vuln: 1, text: 'Deal 8 damage. Apply 1 Vulnerable. Draw 1 card.', up: { dmg: 4, vuln: 1 } },
 
   // ---- Stone: block and thorns that bite back ----
   guard: { id: 'guard', name: 'Guard', cost: 1, type: 'skill', family: 'stone', block: 6, text: 'Gain 6 Block.', up: { block: 3 } },
@@ -74,10 +75,10 @@ export const CARDS = {
   fortify: { id: 'fortify', name: 'Fortify', cost: 1, type: 'skill', family: 'stone', block: 8, text: 'Gain 8 Block.', up: { block: 3 } },
   spiked_guard: { id: 'spiked_guard', name: 'Spiked Guard', cost: 1, type: 'skill', family: 'stone', block: 5, thorns: 2, text: 'Gain 5 Block and 2 Thorns.', up: { block: 3, thorns: 1 } },
   bramble_wall: { id: 'bramble_wall', name: 'Bramble Wall', cost: 1, type: 'skill', family: 'stone', block: 4, thorns: 3, text: 'Gain 4 Block and 3 Thorns.', up: { block: 2, thorns: 2 } },
-  shatter: { id: 'shatter', name: 'Shatter', cost: 2, type: 'attack', family: 'stone', dmgEqBlock: true, text: 'Deal damage equal to your Block.', up: { cost: 1 } },
-  avalanche: { id: 'avalanche', name: 'Avalanche', cost: 2, type: 'attack', family: 'stone', dmgEqBlock: true, consumeBlock: true, all: true, text: 'Deal damage equal to your Block to ALL enemies. Lose all Block.', up: { cost: 1 } },
-  retaliate: { id: 'retaliate', name: 'Retaliate', cost: 1, type: 'attack', family: 'stone', dmg: 4, dmgEqThorns: 2, text: 'Deal 4 damage plus 2x your Thorns.', up: { dmg: 2, dmgEqThorns: 1 } },
-  heavy_slam: { id: 'heavy_slam', name: 'Heavy Slam', cost: 2, type: 'attack', family: 'stone', dmg: 11, text: 'Deal 11 damage.', up: { dmg: 4 } },
+  shatter: { id: 'shatter', name: 'Shatter', cost: 2, type: 'attack', family: 'stone', dmgEqBlock: true, dmgEqBlockMult: 2, text: 'Deal damage equal to 2x your Block.', up: { cost: 1 } },
+  avalanche: { id: 'avalanche', name: 'Avalanche', cost: 2, type: 'attack', family: 'stone', dmgEqBlock: true, dmgEqBlockMult: 2, consumeBlock: true, all: true, text: 'Deal damage equal to 2x your Block to ALL enemies. Lose all Block.', up: { cost: 1 } },
+  retaliate: { id: 'retaliate', name: 'Retaliate', cost: 1, type: 'attack', family: 'stone', dmg: 8, dmgEqThorns: 3, text: 'Deal 8 damage plus 3x your Thorns.', up: { dmg: 4, dmgEqThorns: 1 } },
+  heavy_slam: { id: 'heavy_slam', name: 'Heavy Slam', cost: 2, type: 'attack', family: 'stone', dmg: 23, splash: 0.65, text: 'Deal 23 damage. Splash 65%.', up: { dmg: 8 } },
   stoneskin: { id: 'stoneskin', name: 'Stoneskin', cost: 2, type: 'power', family: 'stone', power: 'stoneskin', text: 'Power: At the start of your turn, gain 4 Block.', up: { cost: 1 } },
   iron_bloom: { id: 'iron_bloom', name: 'Iron Bloom', cost: 2, type: 'power', family: 'stone', power: 'ironbloom', text: 'Power: At the start of your turn, gain 2 Thorns.', up: { cost: 1 } },
   bulwark: { id: 'bulwark', name: 'Bulwark', cost: 2, type: 'skill', family: 'stone', block: 7, strength: 1, text: 'Gain 7 Block. Gain 1 Strength.', up: { block: 4 } },
@@ -86,20 +87,20 @@ export const CARDS = {
   second_wind: { id: 'second_wind', name: 'Second Wind', cost: 1, type: 'skill', family: 'gale', heal: 6, text: 'Heal 6 HP.', up: { heal: 3 } },
 
   // ---- Tide: soak them Wet, then Vaporize or Maelstrom ----
-  tide_splash: { id: 'tide_splash', name: 'Tide Splash', cost: 1, type: 'attack', family: 'tide', dmg: 4, wet: 3, text: 'Deal 4 damage. Apply 3 Wet. Wet + Fire = Vaporize!', up: { dmg: 2, wet: 2 } },
+  tide_splash: { id: 'tide_splash', name: 'Tide Splash', cost: 1, type: 'attack', family: 'tide', dmg: 8, wet: 3, text: 'Deal 8 damage. Apply 3 Wet. Wet + Fire = Vaporize! Splash 65%.', up: { dmg: 4, wet: 2 } },
   soaking_rain: { id: 'soaking_rain', name: 'Soaking Rain', cost: 1, type: 'skill', family: 'tide', wetAll: 2, text: 'Apply 2 Wet to ALL enemies.', up: { wetAll: 2 } },
-  riptide: { id: 'riptide', name: 'Riptide', cost: 1, type: 'attack', family: 'tide', dmg: 7, wet: 2, text: 'Deal 7 damage. Apply 2 Wet.', up: { dmg: 3, wet: 1 } },
+  riptide: { id: 'riptide', name: 'Riptide', cost: 1, type: 'attack', family: 'tide', dmg: 15, splash: 0.65, wet: 2, text: 'Deal 15 damage. Apply 2 Wet. Splash 65%.', up: { dmg: 6, wet: 1 } },
   mist_veil: { id: 'mist_veil', name: 'Mist Veil', cost: 1, type: 'skill', family: 'tide', block: 7, wet: 2, text: 'Gain 7 Block. Apply 2 Wet to an enemy.', up: { block: 3, wet: 1 } },
-  tidal_wave: { id: 'tidal_wave', name: 'Tidal Wave', cost: 2, type: 'attack', family: 'tide', dmg: 9, wet: 2, all: true, text: 'Deal 9 damage and apply 2 Wet to ALL enemies.', up: { dmg: 4, wet: 1 } },
-  maelstrom: { id: 'maelstrom', name: 'Maelstrom', cost: 1, type: 'attack', family: 'tide', dmgPerWet: 3, clearWet: true, text: 'Deal 3x the target\'s Wet. Clear its Wet. Staggers a charging foe.', up: { dmgPerWet: 1 } },
+  tidal_wave: { id: 'tidal_wave', name: 'Tidal Wave', cost: 2, type: 'attack', family: 'tide', dmg: 25, wet: 2, all: true, text: 'Deal 25 damage and apply 2 Wet to ALL enemies.', up: { dmg: 11, wet: 1 } },
+  maelstrom: { id: 'maelstrom', name: 'Maelstrom', cost: 1, type: 'attack', family: 'tide', dmgPerWet: 7, clearWet: true, text: 'Deal 7x the target\'s Wet. Clear its Wet. Staggers a charging foe.', up: { dmgPerWet: 2 } },
 
   // ---- Volt: charge them with Shock, then Overload the pack ----
-  spark_strike: { id: 'spark_strike', name: 'Spark Strike', cost: 1, type: 'attack', family: 'volt', dmg: 5, shock: 2, text: 'Deal 5 damage. Apply 2 Shock. Shock + Fire = Overload!', up: { dmg: 2, shock: 2 } },
+  spark_strike: { id: 'spark_strike', name: 'Spark Strike', cost: 1, type: 'attack', family: 'volt', dmg: 11, splash: 0.65, shock: 2, text: 'Deal 11 damage. Apply 2 Shock. Shock + Fire = Overload! Splash 65%.', up: { dmg: 4, shock: 2 } },
   static_field: { id: 'static_field', name: 'Static Field', cost: 1, type: 'skill', family: 'volt', shockAll: 2, text: 'Apply 2 Shock to ALL enemies.', up: { shockAll: 2 } },
-  arc_lash: { id: 'arc_lash', name: 'Arc Lash', cost: 1, type: 'attack', family: 'volt', dmg: 3, hits: 2, shockOnHit: 1, text: 'Deal 3 damage twice. Each hit applies 1 Shock.', up: { dmg: 1, shockOnHit: 1 } },
+  arc_lash: { id: 'arc_lash', name: 'Arc Lash', cost: 1, type: 'attack', family: 'volt', dmg: 6, hits: 3, shockOnHit: 1, text: 'Deal 6 damage 3 times. Each hit applies 1 Shock.', up: { dmg: 2, shockOnHit: 1 } },
   overcharge: { id: 'overcharge', name: 'Overcharge', cost: 0, type: 'skill', family: 'volt', shock: 3, draw: 1, text: 'Apply 3 Shock. Draw 1 card.', up: { shock: 2 } },
-  thunderclap: { id: 'thunderclap', name: 'Thunderclap', cost: 2, type: 'attack', family: 'volt', dmg: 10, shock: 3, text: 'Deal 10 damage. Apply 3 Shock.', up: { dmg: 4, shock: 1 } },
-  tempest: { id: 'tempest', name: 'Tempest', cost: 1, type: 'attack', family: 'volt', dmgPerShock: 3, clearShock: true, text: 'Deal 3x the target\'s Shock. Clear its Shock. Staggers a charging foe.', up: { dmgPerShock: 1 } },
+  thunderclap: { id: 'thunderclap', name: 'Thunderclap', cost: 2, type: 'attack', family: 'volt', dmg: 21, splash: 0.65, shock: 3, text: 'Deal 21 damage. Apply 3 Shock. Splash 65%.', up: { dmg: 8, shock: 1 } },
+  tempest: { id: 'tempest', name: 'Tempest', cost: 1, type: 'attack', family: 'volt', dmgPerShock: 7, clearShock: true, text: 'Deal 7x the target\'s Shock. Clear its Shock. Staggers a charging foe.', up: { dmgPerShock: 2 } },
 };
 
 export const CARD_LIST = Object.values(CARDS);

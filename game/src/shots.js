@@ -4,7 +4,7 @@
 // runs (boon, both floors, boss) and writes PASS/FAIL into the title.
 import { startCombat, playCard, endTurn, aliveEnemies, combatOver, incomingDamage } from './combat.js';
 import { cardStats, CARD_LIST, makeCard } from './cards.js';
-import { makeEnemy, ENEMY_LIST } from './enemies.js';
+import { makeEnemy, ENEMY_LIST, applyVariant } from './enemies.js';
 import { availableNodes, generateMap } from './map.js';
 import { RELIC_LIST } from './relics.js';
 import { rollSigils, applySigil } from './sigils.js';
@@ -185,48 +185,56 @@ export function stageShot(name, run, startRun, enterNode) {
     run.screen = 'victory';
     return 'victory';
   }
-  // Cover: the battle right after the elite (column 3), at the Overload
-  // moment. Cinder Slash's 3 Burn just consumed 3 of the brute's 5 Shock:
-  // Overload deals 3 + 2*3 + 4 (Powder Keg) = 13 to every foe, leaving
-  // 2 Shock on the brute. HP bars are post-blast and all different: the
-  // wraith and imp were at full HP (max - 13), the brute had already
-  // taken 5 earlier (max - 18). No STAGGERED float: the brute has no
-  // charging move, so it cannot be staggered. Spark Strike is selected
-  // for the next reaction (Electro-Charged vs the Wet wraith).
+  // Cover: the battle right after the elite (column 3), mid-chain. A
+  // four-foe pack led by an affixed Enraged Rust Brute. This turn has
+  // already chained eight reactions/detonations: Cinder Slash's 3 Burn
+  // consumed 3 of the brute's 5 Shock for an Overload of
+  // 7 + 5*3 + 10 (Powder Keg) = 32 to every foe, then a Vaporize
+  // (15 + 12*3 = 51, chain bonus +40% = 71) slammed the brute. HP bars
+  // are post-blast: pack foes at max - 32, the brute at max - 103.
+  // Spark Strike is selected for the next reaction (Electro-Charged
+  // vs the Wet wraith).
   stageRun(run, startRun);
   stageAfterElite(run);
-  run.stats.reactions = 7; // a reaction-heavy run by floor 2 (banner counter)
+  run.stats.reactions = 12; // a reaction-heavy run by floor 2 (banner counter)
   enterNode(run, run.map.columns[3][0], { stageOnly: true });
   const combat = run.combat;
   combat.tier = 'hard';
   combat.turn = 3;
-  const foeIds = ['ash_wraith', 'rust_brute', 'cinder_imp'];
-  combat.enemies = foeIds.map((id) => {
+  const foeIds = ['ash_wraith', 'rust_brute', 'ash_hound', 'rust_brute'];
+  combat.enemies = foeIds.map((id, i) => {
     const enemy = makeEnemy(id, run.rng, { tier: 'hard', depth: 11 });
-    enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * 0.62));
-    enemy.hp = enemy.maxHp;
+    if (i === 1) {
+      // The pack leader: affixed variant, no pack HP reduction.
+      applyVariant(enemy, 'enraged', 1.85);
+    } else {
+      enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * 0.75));
+      enemy.hp = enemy.maxHp;
+    }
     return enemy;
   });
   combat.enemies.forEach((e, i) => {
-    e.x = [560, 840, 1120][i];
+    e.x = [500, 695, 890, 1085][i];
     e.y = 238;
   });
-  const [wraith, brute, imp] = combat.enemies;
+  const [wraith, brute, hound, brute2] = combat.enemies;
   wraith.wet = 3; // one Tide Splash earlier this combat
-  wraith.hp = Math.max(4, wraith.maxHp - 13);
+  wraith.hp = Math.max(4, wraith.maxHp - 32);
   brute.shock = 2; // leftover charge after the Overload consumed 3 of 5
-  brute.hp = Math.max(6, brute.maxHp - 18);
+  brute.hp = Math.max(6, brute.maxHp - 103); // Overload 32 + Vaporize 71
   brute.block = 0;
-  imp.burn = 5; // Ember Charm's 3 kindling + a Cinder Gale's two hits
-  imp.hp = Math.max(2, imp.maxHp - 13);
+  hound.burn = 5; // Ember Charm's 3 kindling + a Cinder Gale's hits
+  hound.hp = Math.max(3, hound.maxHp - 32);
+  brute2.shock = 2; // charged by an Arc Lash earlier
+  brute2.hp = Math.max(6, brute2.maxHp - 32);
   combat.block = 9; // Ember Plate+ raised this turn
   combat.thorns = 3; // Bramble Wall on an earlier turn (thorns persist)
   combat.powers = { momentum: true };
-  combat.energy = 2; // Cinder Slash (1) already spent this turn
-  combat.chain = 5; // reactions + detonations chained this turn
+  combat.energy = 2; // refunds (Harvest, Cinder Refund) fed the chain
+  combat.chain = 8; // reactions + detonations chained this turn
   combat.log = [
-    'Power gained: Momentum.',
-    'OVERLOAD! Rust Brute explodes for 13 damage to all enemies.',
+    'OVERLOAD! Enraged Rust Brute explodes for 32 damage to all enemies.',
+    'VAPORIZE! Enraged Rust Brute takes 71 steam damage.',
   ];
   combat.floats = [
     {
@@ -236,21 +244,26 @@ export function stageShot(name, run, startRun, enterNode) {
       life: 0.85, size: 42, decay: 0.62, pop: 0.55, rise: 8,
     },
     {
-      x: wraith.x + 18, y: 182, text: '-13', color: '#ffd23c',
+      x: wraith.x + 14, y: 182, text: '-32', color: '#ffd23c',
       life: 0.8, size: 36, decay: 0.75, pop: 0.7, rise: 30,
     },
     {
-      x: brute.x + 128, y: 192, text: '-13', color: '#ffd23c',
+      // The Vaporize payoff: 60+ gold, the frame's biggest number.
+      x: brute.x + 96, y: 196, text: '-71', color: '#ffe14d',
+      life: 0.85, size: 44, decay: 0.7, pop: 0.8, rise: 36,
+    },
+    {
+      x: hound.x - 10, y: 176, text: '-32', color: '#ffd23c',
       life: 0.8, size: 36, decay: 0.75, pop: 0.7, rise: 30,
     },
     {
-      x: imp.x - 28, y: 176, text: '-13', color: '#ffd23c',
+      x: brute2.x - 24, y: 186, text: '-32', color: '#ffd23c',
       life: 0.8, size: 36, decay: 0.75, pop: 0.7, rise: 30,
     },
     {
       // Same anchor/size as the real chain popup (combat.js countChain):
-      // clear of the log box, the wraith's -13, and its intent bubble.
-      x: 435, y: 150, text: '🔥 CHAIN x5!', color: '#ffb347',
+      // clear of the log box, the wraith's -32, and its intent bubble.
+      x: 435, y: 150, text: '🔥 CHAIN x8!', color: '#ffb347',
       life: 0.8, size: 30, decay: 0.7, pop: 0.7, rise: 24,
     },
   ];

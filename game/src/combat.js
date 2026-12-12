@@ -47,7 +47,8 @@ function layoutEnemies(combat) {
   const alive = aliveEnemies(combat);
   const spots = alive.length === 1 ? [880]
     : alive.length === 2 ? [700, 1020]
-      : [560, 840, 1120];
+      : alive.length === 3 ? [560, 840, 1120]
+        : [500, 695, 890, 1085];
   alive.forEach((e, i) => {
     e.x = spots[i] ?? 880;
     e.y = ENEMY_Y;
@@ -79,6 +80,8 @@ export function startCombat(run, tier, depth = 0) {
     burnBonus: hasRelic(run, 'ember_lens') ? 1 : 0,
     chain: 0, // reactions + detonations this turn (juice counter)
     killEnergyUsed: 0, // Harvest Sigil refunds spent this turn
+    overflowUsed: 0, // kill-overflow triggers spent this turn (cap 4)
+    appendEvents: 0, // splash/overflow appends this turn (cap 12, anti-loop)
     shake: 0,
     hitStop: 0,
   };
@@ -112,6 +115,8 @@ export function startTurn(run, combat) {
   combat.attacksThisTurn = 0;
   combat.chain = 0;
   combat.killEnergyUsed = 0;
+  combat.overflowUsed = 0;
+  combat.appendEvents = 0;
   const draw = DRAW_PER_TURN + (combat.turn === 1 && hasRelic(run, 'gale_boots') ? 1 : 0);
   drawCards(combat.piles, run.rng, draw, HAND_CAP);
   if (combat.powers.stoneskin) {
@@ -193,16 +198,28 @@ function reactionPopup(combat, enemy, text, color, big = false) {
   }
 }
 
+/**
+ * Count a reaction and return its chain-bonus multiplier: every reaction
+ * already chained this turn makes the next one +40% (cap +200%), so the
+ * CHAIN counter is a real payoff, not just juice.
+ */
 function countReaction(run, combat) {
+  const bonus = 1 + Math.min(2, 0.4 * (combat.chain || 0));
   combat.reactions = (combat.reactions || 0) + 1;
   run.stats.reactions = (run.stats.reactions || 0) + 1;
   countChain(run, combat);
+  return bonus;
+}
+
+/** Chain-bonus multiplier the NEXT reaction would get (for previews). */
+export function chainBonus(combat) {
+  return 1 + Math.min(2, 0.4 * (combat.chain || 0));
 }
 
 /** Chain juice: reactions and detonations this turn, celebrated at x3/x5/x10. */
 function countChain(run, combat) {
   combat.chain = (combat.chain || 0) + 1;
-  if (combat.chain === 3 || combat.chain === 5 || combat.chain === 10) {
+  if ([3, 5, 8, 10].includes(combat.chain)) {
     // Upper-left clear zone: right of the battle log (ends x=348),
     // left of the first intent bubble (starts x=506), above the foe
     // damage floats — never over the log, an intent, or OVERLOAD!.
@@ -268,11 +285,11 @@ function applyBurn(run, combat, enemy, amount) {
 /** Fire/Water/Lightning meets a foreign aura: the reaction itself. */
 function triggerReaction(run, combat, enemy, element, foreign, n) {
   const pair = [AURA_OF_ELEMENT[element], foreign].sort().join('+');
-  countReaction(run, combat);
+  const chainMult = countReaction(run, combat);
   if (pair === 'burn+shock') {
     // OVERLOAD: the pack goes up. The loudest reaction by design — layered
     // pixelfx blasts, house particles, a full-screen flash, long hit-stop.
-    const dmg = 3 + 2 * n + (hasRelic(run, 'powder_keg') ? 4 : 0);
+    const dmg = Math.round((7 + 5 * n + (hasRelic(run, 'powder_keg') ? 10 : 0)) * chainMult);
     reactionPopup(combat, enemy, '💥 OVERLOAD!', '#ffe14d', true);
     combat.log.push(`OVERLOAD! ${enemy.name} explodes for ${dmg} damage to all enemies.`);
     const blast = 0.95 + Math.min(0.45, n * 0.07);
@@ -306,7 +323,7 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
     }
   } else if (pair === 'burn+wet') {
     // VAPORIZE: steam burst, one huge hit.
-    const dmg = Math.round((5 + 4 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1));
+    const dmg = Math.round((15 + 12 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1) * chainMult);
     reactionPopup(combat, enemy, '♨ VAPORIZE!', '#d8f4ff');
     combat.log.push(`VAPORIZE! ${enemy.name} takes ${dmg} steam damage.`);
     combat.fxQueue.push(
@@ -323,7 +340,7 @@ function triggerReaction(run, combat, enemy, element, foreign, n) {
   } else if (pair === 'shock+wet') {
     // ELECTRO-CHARGED: the current chains through every Wet foe and
     // leaves the target charged with Shock.
-    const dmg = 2 + 2 * n;
+    const dmg = Math.round((5 + 4 * n) * chainMult);
     reactionPopup(combat, enemy, '⚡ ELECTRO-CHARGED!', '#e8c85a');
     combat.log.push(`ELECTRO-CHARGED! ${dmg} damage chains through the Wet foes.`);
     combat.fxQueue.push({ kind: 'pixelfx', effect: 'chain', x: HERO_X - 8, y: 468 });
@@ -351,7 +368,7 @@ function swirl(run, combat, enemy) {
   const n = Math.min(3, enemy[aura]);
   enemy[aura] -= n;
   const spread = n + 1 + (hasRelic(run, 'cyclone_charm') ? 2 : 0) + (hasSigil(run, 'resonance') ? 1 : 0);
-  countReaction(run, combat);
+  const chainMult = countReaction(run, combat);
   reactionPopup(combat, enemy, '🌀 SWIRL!', '#8fe3d8');
   combat.log.push(`SWIRL! ${aura} spreads to the whole pack (+${spread} stacks).`);
   combat.fxQueue.push({
@@ -360,7 +377,7 @@ function swirl(run, combat, enemy) {
   combat.events.push('swirl');
   combat.hitStop = Math.max(combat.hitStop, 0.06);
   combat.shake = Math.max(combat.shake, 9);
-  dealDamageToEnemy(run, combat, enemy, 4 + 2 * n,
+  dealDamageToEnemy(run, combat, enemy, Math.round((10 + 5 * n) * chainMult),
     { cause: 'swirl', noStrength: true, ramp: 'gale' });
   combat.reactionDepth = (combat.reactionDepth || 0) + 1;
   for (const e of aliveEnemies(combat)) {
@@ -368,6 +385,14 @@ function swirl(run, combat, enemy) {
     if (combat.result) break;
   }
   combat.reactionDepth -= 1;
+  // The tornado itself batters the whole pack.
+  if (!combat.result) {
+    for (const e of aliveEnemies(combat)) {
+      dealDamageToEnemy(run, combat, e, 6,
+        { cause: 'swirl', noStrength: true, ramp: 'gale' });
+      if (combat.result) break;
+    }
+  }
 }
 
 /** Stone attack connects with an aura: shards of it become your Block. */
@@ -376,8 +401,8 @@ function crystallize(run, combat, enemy) {
   if (!aura || !enemy.alive) return;
   const n = Math.min(3, enemy[aura]);
   enemy[aura] -= n;
-  const block = 3 + 3 * n;
-  countReaction(run, combat);
+  const chainMult = countReaction(run, combat);
+  const block = Math.round((8 + 7 * n) * chainMult);
   reactionPopup(combat, enemy, '💎 CRYSTALLIZE!', '#d8cbb2');
   combat.log.push(`CRYSTALLIZE! ${aura} shards grant ${block} Block.`);
   combat.fxQueue.push(
@@ -436,12 +461,18 @@ function dealDamageToEnemy(run, combat, enemy, base, opts = {}) {
   const overkill = remaining - enemy.hp;
   enemy.hp -= remaining;
   if (overkill >= 2) {
-    floatText(combat, enemy.x, enemy.y - 118, `溢出 OVERKILL +${overkill}`, '#e8c85a', 24,
+    floatText(combat, enemy.x, enemy.y - 118, `溢出 OVERKILL +${overkill}`,
+      overkill >= 60 ? '#ffe14d' : '#e8c85a', overkill >= 30 ? 32 : 24,
       { decay: 0.8, pop: 0.6, rise: 36 });
   }
   enemy.flash = 1;
   enemy.kx = Math.max(enemy.kx || 0, Math.min(26, 6 + amount * 0.7));
-  if (opts.bigFloat) {
+  if (amount >= 60) {
+    // Huge hits go gold and shake the screen.
+    floatText(combat, enemy.x, enemy.y - 72, `-${amount}`, '#ffe14d', 44,
+      { decay: 0.7, pop: 0.8, rise: 44 });
+    combat.shake = Math.max(combat.shake, 12);
+  } else if (opts.bigFloat || amount >= 30) {
     // Reaction damage reads hot and large on every foe it touches.
     floatText(combat, enemy.x, enemy.y - 72, `-${amount}`,
       opts.floatColor || '#ffd23c', 36, { decay: 0.75, pop: 0.7, rise: 40 });
@@ -463,8 +494,28 @@ function dealDamageToEnemy(run, combat, enemy, base, opts = {}) {
     floatText(combat, HERO_X, HERO_Y - 70, `-${enemy.thorns} thorns`, '#7fc97f', 18);
     run.stats.damageTaken += enemy.thorns;
   }
-  if (enemy.hp <= 0) killEnemy(run, combat, enemy, opts.cause);
-  else checkEnd(run, combat);
+  if (enemy.hp <= 0) {
+    killEnemy(run, combat, enemy, opts.cause);
+    // Kill overflow: 75% of the overkill slams every other foe. Capped
+    // (4/turn, 12 appends/turn) and overflow kills never re-trigger it.
+    if (overkill > 0 && opts.cause !== 'overflow' && !combat.result
+      && (combat.overflowUsed || 0) < 4 && (combat.appendEvents || 0) < 12) {
+      const spill = Math.ceil(overkill * 0.75);
+      const others = aliveEnemies(combat);
+      if (spill > 0 && others.length > 0) {
+        combat.overflowUsed = (combat.overflowUsed || 0) + 1;
+        combat.appendEvents = (combat.appendEvents || 0) + 1;
+        combat.log.push(`Overflow! ${spill} damage slams the pack.`);
+        floatText(combat, enemy.x, enemy.y - 148, `💥 OVERFLOW ${spill}`, '#ffb347', 28,
+          { decay: 0.8, pop: 0.6, rise: 30 });
+        for (const e of others) {
+          dealDamageToEnemy(run, combat, e, spill,
+            { cause: 'overflow', noStrength: true, ramp: 'ember' });
+          if (combat.result) break;
+        }
+      }
+    }
+  } else checkEnd(run, combat);
   return amount;
 }
 
@@ -516,7 +567,12 @@ function checkEnd(run, combat) {
 function detonate(run, combat, enemy, multiple) {
   countChain(run, combat);
   const burn = enemy.burn;
-  const dmg = burn * multiple;
+  // Uncapped vs normal foes (one blast clears the pack); elites and the
+  // King cap a single detonation at 70% of max HP so they cannot be
+  // one-shot from full.
+  const dmg = (enemy.elite || enemy.boss)
+    ? Math.min(burn * multiple, Math.floor(enemy.maxHp * 0.7))
+    : burn * multiple;
   combat.fxQueue.push({
     kind: 'explosion', x: enemy.x, y: enemy.y,
     power: 0.75 + Math.min(1.15, burn / 9),
@@ -602,7 +658,7 @@ export function playCard(run, combat, handIndex, targetIndex) {
   } else if (card.dmgPerShock && target) {
     payoffAura(run, combat, target, 'shock', card.dmgPerShock);
   } else if (card.dmgEqBlock) {
-    const amount = combat.block;
+    const amount = combat.block * (card.dmgEqBlockMult || 1);
     combat.fxQueue.push({ kind: 'ring', x: HERO_X, y: HERO_Y + 60, ramp: 'stone', flat: true });
     for (const e of targets) {
       dealDamageToEnemy(run, combat, e, amount, { ramp: 'stone', fx: 'burst' });
@@ -620,9 +676,10 @@ export function playCard(run, combat, handIndex, targetIndex) {
     let perHit = card.dmg + (card.dmgEqThorns ? combat.thorns * card.dmgEqThorns : 0);
     if (hits > 1 && hasRelic(run, 'storm_quiver')) perHit += 1;
     if (combat.powers.momentum) perHit += Math.min(3, combat.attacksThisTurn);
-    // Blast Sigil: attack cards can crit — bigger hit, splash to the pack.
-    const crit = hasSigil(run, 'crit_splash') && card.type === 'attack'
-      && run.rng.next() < 0.25;
+    // Every attack can crit (15%, +50% damage, 40% splash); the Blast
+    // Sigil raises it to 35% crits splashing the full hit.
+    const blast = hasSigil(run, 'crit_splash');
+    const crit = card.type === 'attack' && run.rng.next() < (blast ? 0.35 : 0.15);
     if (crit) {
       perHit = Math.ceil(perHit * 1.5);
       if (targets[0]) {
@@ -631,7 +688,7 @@ export function playCard(run, combat, handIndex, targetIndex) {
       }
       combat.events.push('crit');
       combat.shake = Math.max(combat.shake, 10);
-      combat.log.push('CRIT! The Blast Sigil flares.');
+      combat.log.push(blast ? 'CRIT! The Blast Sigil flares.' : 'CRIT!');
     }
     for (let h = 0; h < hits; h += 1) {
       for (const e of targets) {
@@ -646,14 +703,21 @@ export function playCard(run, combat, handIndex, targetIndex) {
       }
       if (combat.result) break;
     }
-    if (crit && targets.length === 1 && !combat.result) {
-      const splash = Math.ceil((perHit * hits) / 2);
-      for (const e of aliveEnemies(combat)) {
-        if (e !== targets[0]) {
+    // Splash: heavy cards splash 65% to other foes; a crit splashes 40%
+    // (100% with Blast). The larger fraction wins — never both. Splash
+    // damage triggers no reactions and cannot crit.
+    const splashFrac = Math.max(card.splash || 0, crit ? (blast ? 1 : 0.4) : 0);
+    if (splashFrac > 0 && targets.length === 1 && !combat.result
+      && (combat.appendEvents || 0) < 12) {
+      const splash = Math.ceil(perHit * hits * splashFrac);
+      const others = aliveEnemies(combat).filter((e) => e !== targets[0]);
+      if (splash > 0 && others.length > 0) {
+        combat.appendEvents = (combat.appendEvents || 0) + 1;
+        for (const e of others) {
           dealDamageToEnemy(run, combat, e, splash,
             { cause: 'splash', noStrength: true, ramp: 'ember' });
+          if (combat.result) break;
         }
-        if (combat.result) break;
       }
     }
     // Wind spreads auras; stone shards them into Block. Once per target
@@ -922,7 +986,9 @@ export function detonatePreview(combat, card, target) {
   return {
     target,
     burn: target.burn,
-    dmg: target.burn * card.dmgPerBurn,
+    dmg: (target.elite || target.boss)
+      ? Math.min(target.burn * card.dmgPerBurn, Math.floor(target.maxHp * 0.7))
+      : target.burn * card.dmgPerBurn,
     stagger: intentLabel(target).kind === 'big',
   };
 }
@@ -950,24 +1016,24 @@ export function reactionPreview(run, combat, card, target) {
       const n = Math.min(amount, target[foreign]);
       const pair = [AURA_OF_ELEMENT[element], foreign].sort().join('+');
       if (pair === 'burn+shock') {
-        const dmg = 3 + 2 * n + (hasRelic(run, 'powder_keg') ? 4 : 0);
+        const dmg = Math.round((7 + 5 * n + (hasRelic(run, 'powder_keg') ? 10 : 0)) * chainBonus(combat));
         return { name: 'OVERLOAD', text: `💥 OVERLOAD! Explodes for ${dmg} damage to ALL enemies and staggers charging foes. Click an enemy.` };
       }
       if (pair === 'burn+wet') {
-        const dmg = Math.round((5 + 4 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1));
+        const dmg = Math.round((15 + 12 * n) * (hasRelic(run, 'steam_engine') ? 1.5 : 1) * chainBonus(combat));
         return { name: 'VAPORIZE', text: `♨ VAPORIZE! ${dmg} steam damage to ${target.name}. Click an enemy.` };
       }
-      return { name: 'ELECTRO-CHARGED', text: `⚡ ELECTRO-CHARGED! ${2 + 2 * n} damage chains through every Wet foe. Click an enemy.` };
+      return { name: 'ELECTRO-CHARGED', text: `⚡ ELECTRO-CHARGED! ${Math.round((5 + 4 * n) * chainBonus(combat))} damage chains through every Wet foe. Click an enemy.` };
     }
   }
   if (card.type === 'attack' && card.family === 'gale' && anyAura(target)) {
     const aura = anyAura(target);
     const spread = Math.min(3, target[aura]) + 1 + (hasRelic(run, 'cyclone_charm') ? 2 : 0) + (hasSigil(run, 'resonance') ? 1 : 0);
-    return { name: 'SWIRL', text: `🌀 SWIRL! Spreads +${spread} ${aura} to every other foe. Click an enemy.` };
+    return { name: 'SWIRL', text: `🌀 SWIRL! Spreads +${spread} ${aura} to every other foe and batters ALL foes for 6. Click an enemy.` };
   }
   if (card.type === 'attack' && card.family === 'stone' && anyAura(target)) {
     const aura = anyAura(target);
-    return { name: 'CRYSTALLIZE', text: `💎 CRYSTALLIZE! ${aura} shards grant ${3 + 3 * Math.min(3, target[aura])} Block. Click an enemy.` };
+    return { name: 'CRYSTALLIZE', text: `💎 CRYSTALLIZE! ${aura} shards grant ${Math.round((8 + 7 * Math.min(3, target[aura])) * chainBonus(combat))} Block. Click an enemy.` };
   }
   return null;
 }
