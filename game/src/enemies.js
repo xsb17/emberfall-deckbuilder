@@ -3,10 +3,12 @@
 // cycles through them, and the current move is shown as an intent before
 // the enemy acts.
 //
-// Eight kinds: four normal foes (the imp and wraith join on floor 2), three
-// elites with distinct mechanics — the Grave Knight's telegraphed blow, the
-// Slag Golem's shield-and-thorns turtle, the Pyre Witch who summons imps —
-// and the Ashen King, who enrages at half health.
+// Nine kinds: four normal foes (the imp and wraith join on floor 2), the
+// ember sprite (a frail mote born carrying a random elemental aura, so a
+// reaction can fire on turn 1), three elites with distinct mechanics —
+// the Grave Knight's telegraphed blow, the Slag Golem's shield-and-thorns
+// turtle, the Pyre Witch who summons imps — and the Ashen King, who
+// enrages at half health.
 //
 // Move fields: kind 'attack' (dmg, hits), 'block' (block), 'buff' (strength),
 // 'debuff' (vuln: vulnerable applied to the player), 'heal' (amount),
@@ -68,6 +70,21 @@ export const ENEMIES = {
       { kind: 'attack', dmg: 9 },
     ],
     text: 'What is left of a keeper who turned back too late.',
+  },
+  // Ember sprite: a frail mote of living element. It drifts into some
+  // battles already carrying 3-5 stacks of a random aura (rolled in
+  // makeSprite, tinted to match), so the keeper's first card can trigger
+  // a reaction instead of spending a turn laying the fuse. It pokes
+  // weakly and kindles a random ally with +1 of its own element.
+  ember_sprite: {
+    id: 'ember_sprite', name: 'Ember Sprite', glyph: '✨', color: '#ffb347',
+    hp: [8, 11],
+    moves: [
+      { kind: 'attack', dmg: 2 },
+      { kind: 'kindle' },
+      { kind: 'attack', dmg: 3 },
+    ],
+    text: 'A mote of living element, begging to be set off.',
   },
   // Elite: a knight whose big blow is telegraphed a turn early — the foe a
   // detonation is meant to stagger.
@@ -203,6 +220,24 @@ export function applyVariant(enemy, affix, hpMult = 1.15) {
   return enemy;
 }
 
+const SPRITE_NAMES = { burn: 'Ember Sprite', wet: 'Tide Sprite', shock: 'Volt Sprite' };
+const SPRITE_COLORS = { burn: '#ffb347', wet: '#7fc4e0', shock: '#e8c85a' };
+
+/**
+ * An ember sprite: frail, and born carrying 3-5 stacks of a random aura
+ * (seeded like everything else). Its name, colour and pixel sprite are
+ * tinted by that element, so the fuse it offers reads at a glance.
+ */
+export function makeSprite(rng, depth = 0) {
+  const enemy = makeEnemy('ember_sprite', rng, { tier: 'normal', depth });
+  const aura = rng.pick(['burn', 'wet', 'shock']);
+  enemy.spriteAura = aura;
+  enemy[aura] = rng.int(3, 5);
+  enemy.name = SPRITE_NAMES[aura];
+  enemy.color = SPRITE_COLORS[aura];
+  return enemy;
+}
+
 /** The enemy's current move list (the King's changes when it enrages). */
 export function enemyMoves(enemy) {
   const def = ENEMIES[enemy.defId];
@@ -227,7 +262,10 @@ export function rollEncounter(rng, tier, depth = 0) {
   if (tier === 'boss') return [makeEnemy('ashen_king', rng, { tier, depth })];
   if (tier === 'elite') {
     const foe = makeEnemy(rng.pick(ELITE_IDS), rng, { tier, depth });
-    return [applyVariant(foe, rng.pick(AFFIXES), 1.15)];
+    const pack = [applyVariant(foe, rng.pick(AFFIXES), 1.15)];
+    // Sometimes a sprite drifts in beside the elite — a fuse beside a wall.
+    if (rng.next() < 0.4) pack.push(makeSprite(rng, depth));
+    return pack;
   }
   if (tier === 'trial') {
     // One familiar foe, doubled and affixed: the trial guarding a sigil.
@@ -247,7 +285,7 @@ export function rollEncounter(rng, tier, depth = 0) {
   const shuffled = rng.shuffle(pool.slice());
   for (let i = 0; i < count; i += 1) ids.push(shuffled[i % shuffled.length]);
   const packMult = count === 4 ? 0.75 : count === 3 ? 0.62 : 1;
-  return ids.map((id, i) => {
+  const pack = ids.map((id, i) => {
     const enemy = makeEnemy(id, rng, { tier, depth });
     if (packMult < 1) {
       enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * packMult));
@@ -258,4 +296,12 @@ export function rollEncounter(rng, tier, depth = 0) {
     if (depth >= 8 && count >= 3 && i === 0) applyVariant(enemy, rng.pick(AFFIXES), 1.85);
     return enemy;
   });
+  // About half of battle rooms drift with ember sprites: 2-3 frail motes
+  // born carrying a random aura, so reactions, splash and kill-overflow
+  // have fuel from turn 1. The field caps at five foes.
+  if (rng.next() < 0.5) {
+    const sprites = Math.min(rng.int(2, 3), 5 - pack.length);
+    for (let i = 0; i < sprites; i += 1) pack.push(makeSprite(rng, depth));
+  }
+  return pack;
 }

@@ -353,6 +353,57 @@ const WITCH = {
   ],
 };
 
+// Ember sprite: a small floating mote of living element, two flicker
+// frames. One shape, three palettes — orange Burn, blue Wet, yellow
+// Shock — so the aura it was born carrying reads at a glance.
+const SPRITE_A_ROWS = [
+  '.......DD.......',
+  '......DBBD......',
+  '.....DBbbBD.....',
+  '.....DBbbBD.....',
+  '....DBbbbbBD....',
+  '....DBbWWbBD....',
+  '...DBbWWWWbBD...',
+  '...DBbWEEWbBD...',
+  '...DBbWWWWbBD...',
+  '....DBbbbbBD....',
+  '....DBbbbbBD....',
+  '.....DBbbBD.....',
+  '.....DBbbBD.....',
+  '......DBBD......',
+  '......DbbD......',
+  '.....D.DD.D.....',
+  '....D....D......',
+];
+const SPRITE_B_ROWS = [
+  '........DD......',
+  '.......DBBD.....',
+  '......DBbbBD....',
+  '.....DBbbBD.....',
+  '....DBbbbbBD....',
+  '....DBbWWbBD....',
+  '...DBbWWWWbBD...',
+  '...DBbWEEWbBD...',
+  '...DBbWWWWbBD...',
+  '....DBbbbbBD....',
+  '....DBbbbbBD....',
+  '.....DBbbBD.....',
+  '......DBbBD.....',
+  '......DBBD......',
+  '.....DbbD.......',
+  '....DD.D.D......',
+  '......D...D.....',
+];
+function emberSprite(palette) {
+  return [{ palette, rows: SPRITE_A_ROWS }, { palette, rows: SPRITE_B_ROWS }];
+}
+const SPRITE_BURN = emberSprite(
+  { D: '#571f08', B: '#e86a2c', b: '#ffb347', W: '#ffe2ae', E: '#571f08' });
+const SPRITE_WET = emberSprite(
+  { D: '#1d4257', B: '#3d8ab0', b: '#7fc4e0', W: '#d8f4ff', E: '#1d4257' });
+const SPRITE_SHOCK = emberSprite(
+  { D: '#3d2a5c', B: '#9a6ac9', b: '#e8c85a', W: '#fff3c4', E: '#3d2a5c' });
+
 export const SPRITES = {
   keeper: [KEEPER],
   ember_bat: [BAT_A, BAT_B],
@@ -364,6 +415,10 @@ export const SPRITES = {
   ash_wraith: [WRAITH_A, WRAITH_B],
   slag_golem: [GOLEM],
   pyre_witch: [WITCH],
+  ember_sprite: SPRITE_BURN,
+  ember_sprite_burn: SPRITE_BURN,
+  ember_sprite_wet: SPRITE_WET,
+  ember_sprite_shock: SPRITE_SHOCK,
 };
 
 /** The distinct colours a sprite uses (for death-dissolve particles). */

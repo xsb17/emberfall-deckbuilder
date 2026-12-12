@@ -48,7 +48,8 @@ function layoutEnemies(combat) {
   const spots = alive.length === 1 ? [880]
     : alive.length === 2 ? [700, 1020]
       : alive.length === 3 ? [560, 840, 1120]
-        : [500, 695, 890, 1085];
+        : alive.length === 4 ? [500, 695, 890, 1085]
+          : [465, 640, 815, 990, 1155];
   alive.forEach((e, i) => {
     e.x = spots[i] ?? 880;
     e.y = ENEMY_Y;
@@ -86,6 +87,9 @@ export function startCombat(run, tier, depth = 0) {
     hitStop: 0,
   };
   layoutEnemies(combat);
+  if (enemies.some((e) => e.defId === 'ember_sprite')) {
+    combat.log.push('Ember sprites drift in, already kindled — set them off!');
+  }
   if (hasRelic(run, 'ember_charm')) {
     for (const e of enemies) e.burn += 3;
     combat.log.push('Ember Charm kindles every enemy.');
@@ -421,7 +425,12 @@ function killEnemy(run, combat, enemy, cause) {
   enemy.alive = false;
   combat.log.push(`${enemy.name} falls.`);
   run.stats.kills += 1;
-  combat.fxQueue.push({ kind: 'death', x: enemy.x, y: enemy.y, defId: enemy.defId });
+  combat.fxQueue.push({
+    kind: 'death', x: enemy.x, y: enemy.y,
+    // Sprites dissolve in their element's colours, not the burn default.
+    defId: enemy.defId === 'ember_sprite'
+      ? `ember_sprite_${enemy.spriteAura || 'burn'}` : enemy.defId,
+  });
   // Embers fly from the fallen foe to the keeper's level badge.
   combat.fxQueue.push({ kind: 'emberfly', x: enemy.x, y: enemy.y });
   if (hasSigil(run, 'harvest') && (combat.killEnergyUsed || 0) < 2 && !combat.result) {
@@ -923,6 +932,23 @@ function enemyAct(run, combat, enemy) {
       floatText(combat, enemy.x, enemy.y - 78, `+${move.amount} thorns`, '#7fc97f', 19);
       combat.fxQueue.push({ kind: 'motes', x: enemy.x, y: enemy.y, ramp: 'heal', count: 14 });
       break;
+    case 'kindle': {
+      // Ember sprite: feed +1 of its own element to a random ally
+      // (itself when alone) — more fuse for the keeper's next reaction.
+      const aura = enemy.spriteAura || 'burn';
+      const allies = aliveEnemies(combat).filter((e) => e !== enemy);
+      const target = allies.length > 0 ? run.rng.pick(allies) : enemy;
+      target[aura] = Math.min(AURA_CAP, target[aura] + 1);
+      const glyph = { burn: '🔥', wet: '💧', shock: '⚡' }[aura];
+      floatText(combat, target.x, target.y - 78, `+1 ${glyph}`,
+        { burn: '#ffb347', wet: '#7fc4e0', shock: '#e8c85a' }[aura], 19);
+      combat.fxQueue.push({
+        kind: 'burst', x: target.x, y: target.y + 30,
+        ramp: AURA_RAMP[aura], count: 10, speed: 16,
+      });
+      combat.log.push(`${enemy.name} kindles ${target.name}: +1 ${aura}.`);
+      break;
+    }
     case 'summon': {
       if (aliveEnemies(combat).length < 3) {
         const minion = makeEnemy(move.id, run.rng, { tier: 'normal', depth: combat.depth });
@@ -963,6 +989,10 @@ export function intentLabel(enemy) {
     case 'heal': return { icon: '✚', text: `+${move.amount}`, kind: 'heal' };
     case 'thorns': return { icon: '🌵', text: `+${move.amount}`, kind: 'thorns' };
     case 'summon': return { icon: '✦', text: 'Summon', kind: 'summon' };
+    case 'kindle': {
+      const glyph = { burn: '🔥', wet: '💧', shock: '⚡' }[enemy.spriteAura || 'burn'];
+      return { icon: glyph, text: '+1 ally', kind: 'kindle' };
+    }
     default: return { icon: '?', text: '?', kind: 'unknown' };
   }
 }

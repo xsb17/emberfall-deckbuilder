@@ -70,12 +70,19 @@ fire in battle 1; rewards always offer three different families.
   Ember Aegis, Stone Heart, Thorn Crown, Gale Boots, Storm Quiver, plus
   reaction amplifiers Steam Engine (Vaporize +50%), Powder Keg (Overload
   +10), Cyclone Charm (Swirl spreads +2). Elites and treasure grant them.
-- **9 foe kinds** — Ash Hound, Ember Bat, Rust Brute, Cinder Imp (buffs its
+- **10 foe kinds** — Ash Hound, Ember Bat, Rust Brute, Cinder Imp (buffs its
   pack), Ash Wraith (heals and weakens you); elites Grave Knight, Slag Golem
   (shielded and thorny), Pyre Witch (summons imps and rallies allies); and
   the Ashen King, who enrages below half health. Late rooms field four-foe
   packs led by an affixed variant. Every enemy telegraphs its
   intent, including charging heavy attacks you can stagger with a detonation.
+- **Ember sprites （烬灵）** — frail motes of living element that drift into
+  about half of battle rooms (and sometimes beside an elite), each born
+  carrying 3–5 stacks of a random aura and tinted to match: orange Ember
+  (Burn), blue Tide (Wet), yellow Volt (Shock). They poke weakly and kindle
+  allies with more of their element — but mostly they are fuses: your first
+  card can trigger a reaction off them, and their easy deaths feed splash,
+  kill-overflow and chain bonuses from turn 1.
 - **6 Ember Sigils**, trial rooms with affixed elite variants (Shielded /
   Enraged), 6 events, rest sites (heal or upgrade), treasure, and a branching
   8-room map per floor. A run takes about 8–12 minutes.

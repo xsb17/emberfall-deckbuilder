@@ -419,7 +419,7 @@ export function createRenderer(canvas) {
   const SPRITE_HEIGHTS = {
     keeper: 60, ember_bat: 30, ash_hound: 34, rust_brute: 42,
     grave_knight: 46, ashen_king: 54, cinder_imp: 27, ash_wraith: 40,
-    slag_golem: 44, pyre_witch: 46,
+    slag_golem: 44, pyre_witch: 46, ember_sprite: 29,
   };
 
   function drawSprite(id, cx, cy, targetH, t, opts = {}) {
@@ -429,7 +429,8 @@ export function createRenderer(canvas) {
     const size = spriteSize(id, frame);
     const h = targetH;
     const w = (size.w / size.h) * h;
-    const bob = opts.bob === false ? 0 : Math.sin(t * 2.1 + cx * 0.05) * 0.9;
+    const bob = opts.bob === false ? 0
+      : Math.sin(t * 2.1 + cx * 0.05) * (opts.bobAmp ?? 0.9);
     const x = Math.round(cx - w / 2 + (opts.dx || 0));
     const y = Math.round(cy - h / 2 + bob + (opts.dy || 0));
     // Ground shadow.
@@ -492,9 +493,23 @@ export function createRenderer(canvas) {
       pctx.fillRect(cx - h, cy - h, h * 2, h * 2);
       pctx.restore();
     }
-    const frames = e.defId === 'ember_bat' ? 2 : e.defId === 'ash_wraith' ? 2 : 1;
+    const isSprite = e.defId === 'ember_sprite';
+    const frames = (e.defId === 'ember_bat' || e.defId === 'ash_wraith' || isSprite) ? 2 : 1;
     // Affixed variants loom larger, ringed in their affix colour.
     const scaleH = e.variant ? h * 1.22 : h;
+    // Ember sprites glow in their element's colour, so the aura they
+    // were born carrying reads before the badge is even parsed.
+    if (isSprite) {
+      const glowRgb = { burn: '232,106,44', wet: '61,138,176', shock: '232,200,90' }[e.spriteAura || 'burn'];
+      pctx.save();
+      pctx.globalCompositeOperation = 'lighter';
+      const glow = pctx.createRadialGradient(cx, cy - 4, 2, cx, cy - 4, h * 0.85);
+      glow.addColorStop(0, `rgba(${glowRgb},0.5)`);
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      pctx.fillStyle = glow;
+      pctx.fillRect(cx - h, cy - h - 4, h * 2, h * 2);
+      pctx.restore();
+    }
     if (e.variant) {
       pctx.save();
       pctx.strokeStyle = e.variant === 'shielded' ? 'rgba(127,196,224,0.9)' : 'rgba(229,72,77,0.9)';
@@ -504,7 +519,16 @@ export function createRenderer(canvas) {
       pctx.stroke();
       pctx.restore();
     }
-    drawSprite(e.defId, cx, cy, scaleH, t, { flash: e.flash || 0, frames, fps: e.defId === 'ember_bat' ? 7 : 2.4 });
+    drawSprite(
+      isSprite ? `ember_sprite_${e.spriteAura || 'burn'}` : e.defId,
+      cx, cy, scaleH, t,
+      {
+        flash: e.flash || 0, frames,
+        fps: e.defId === 'ember_bat' ? 7 : isSprite ? 6 : 2.4,
+        // Sprites hover: lifted off the ground line, bobbing wider,
+        // shadow shrunk to a smudge beneath them.
+        ...(isSprite ? { dy: -5, bobAmp: 1.9, shadow: false } : {}),
+      });
     // King scepter orb glow / witch orb.
     if (e.defId === 'ashen_king' || e.defId === 'pyre_witch') {
       const size = spriteSize(e.defId);
@@ -876,8 +900,17 @@ export function createRenderer(canvas) {
       ctx.setLineDash([]);
     }
     const nameY = e.y + r + 26;
-    ctx.font = 'bold 17px Georgia, serif';
-    const nameW = ctx.measureText(e.name + (e.elite ? ' (Elite)' : '')).width + 30;
+    // Name plate shrinks to fit a five-foe field (175px spacing) so
+    // neighbouring plates never collide.
+    const nameLabel = e.name + (e.elite ? ' (Elite)' : '');
+    let nameSize = 17;
+    ctx.font = `bold ${nameSize}px Georgia, serif`;
+    let nameW = ctx.measureText(nameLabel).width + 30;
+    if (nameW > 170) {
+      nameSize = Math.max(12.5, nameSize * 140 / (nameW - 30));
+      ctx.font = `bold ${nameSize}px Georgia, serif`;
+      nameW = ctx.measureText(nameLabel).width + 30;
+    }
     ctx.fillStyle = 'rgba(16,10,7,0.82)';
     rr(ctx, e.x - nameW / 2, nameY - 14, nameW, 28, 14);
     ctx.fill();
@@ -885,7 +918,7 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 1.4;
     rr(ctx, e.x - nameW / 2, nameY - 14, nameW, 28, 14);
     ctx.stroke();
-    text(ctx, e.name + (e.elite ? ' (Elite)' : ''), e.x, nameY + 1, 17, PALETTE.ink, 'center', 'bold');
+    text(ctx, nameLabel, e.x, nameY + 1, nameSize, PALETTE.ink, 'center', 'bold');
     bar(ctx, e.x - 72, nameY + 20, 144, 17, e.hp / e.maxHp, PALETTE.hp, PALETTE.hpBg);
     displayText(ctx, `${e.hp}/${e.maxHp}`, e.x, nameY + 29, 12.5, PALETTE.ink);
     const bits = [];
@@ -1035,8 +1068,11 @@ export function createRenderer(canvas) {
         && game.hoverZone.data === combat.enemies.indexOf(e);
       drawEnemyUI(e, hovered, t);
       const r = ENEMY_R * (e.boss ? 1.32 : e.elite ? 1.16 : 1);
+      // Zone width caps at the five-foe spacing so clicks never land
+      // on a neighbour (zoneAt takes the last zone pushed).
+      const zoneW = Math.min((r + 14) * 2, 172);
       zones.push({
-        x: e.x - r - 14, y: e.y - r - 84, w: (r + 14) * 2, h: r * 2 + 190,
+        x: e.x - zoneW / 2, y: e.y - r - 84, w: zoneW, h: r * 2 + 190,
         action: 'enemy', data: combat.enemies.indexOf(e),
       });
     }
@@ -1686,6 +1722,14 @@ export function createRenderer(canvas) {
       // so no sprite pixels sit behind title text.
       drawKeeperPixel(t, { x: 150, feetY: 668, h: 72 });
       drawSprite('ashen_king', 1100 / 4, 500 / 4, 56, t, {});
+      // Ember sprites drift beside the keeper and the King, tinted by
+      // the aura each was born carrying.
+      drawSprite('ember_sprite_wet', 272 / 4, 548 / 4, 22, t,
+        { frames: 2, fps: 6, bobAmp: 1.9, shadow: false });
+      drawSprite('ember_sprite_burn', 318 / 4, 642 / 4, 19, t,
+        { frames: 2, fps: 6, bobAmp: 1.9, shadow: false });
+      drawSprite('ember_sprite_shock', 982 / 4, 608 / 4, 22, t,
+        { frames: 2, fps: 6, bobAmp: 1.9, shadow: false });
     } else if (game.screen === SCREEN_COMBAT && game.combat) {
       for (const e of game.combat.enemies) {
         if (e.alive) drawEnemyPixel(e, t);

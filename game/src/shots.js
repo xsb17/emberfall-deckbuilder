@@ -4,7 +4,7 @@
 // runs (boon, both floors, boss) and writes PASS/FAIL into the title.
 import { startCombat, playCard, endTurn, aliveEnemies, combatOver, incomingDamage } from './combat.js';
 import { cardStats, CARD_LIST, makeCard } from './cards.js';
-import { makeEnemy, ENEMY_LIST, applyVariant } from './enemies.js';
+import { makeEnemy, makeSprite, ENEMY_LIST, applyVariant } from './enemies.js';
 import { availableNodes, generateMap } from './map.js';
 import { RELIC_LIST } from './relics.js';
 import { rollSigils, applySigil } from './sigils.js';
@@ -427,6 +427,28 @@ export function selfTest(run, startRun, enterNode) {
       failures.push('starforge did not double damage');
     }
     if (run.sigils.length !== 1) failures.push('sigil not recorded on run');
+    // 7. Ember sprites: born carrying a random aura, frail, and a
+    // foreign-element card sets one off on turn 1.
+    startRun(run, 31);
+    const spriteCombat = startCombat(run, 'normal', 4);
+    run.combat = spriteCombat;
+    const sprite = makeSprite(run.rng, 4);
+    const auraStacks = sprite.burn + sprite.wet + sprite.shock;
+    if (!sprite.spriteAura || auraStacks < 3 || auraStacks > 5) {
+      failures.push('sprite not born with 3-5 aura stacks');
+    }
+    if (sprite.maxHp > 24) failures.push('sprite is not frail');
+    spriteCombat.enemies = [sprite, makeEnemy('ash_hound', run.rng, { tier: 'normal', depth: 4 })];
+    spriteCombat.enemies.forEach((e, i) => { e.x = [700, 980][i]; e.y = 238; e.hp = 999; e.maxHp = 999; });
+    spriteCombat.energy = 99;
+    const reactionsBefore = run.stats.reactions || 0;
+    // Hit the sprite with a foreign element: burn sprite eats Tide,
+    // wet/shock sprites eat Ember.
+    spriteCombat.piles.hand = [makeCard(sprite.spriteAura === 'burn' ? 'tide_splash' : 'cinder_slash')];
+    playCard(run, spriteCombat, 0, 0);
+    if ((run.stats.reactions || 0) <= reactionsBefore) {
+      failures.push('no turn-1 reaction off a sprite aura');
+    }
   } catch (err) {
     failures.push(`exception: ${err && err.message ? err.message : String(err)}`);
   }
