@@ -122,20 +122,20 @@ function pill(ctx, x, y, label, opts = {}) {
 const FAMILY_GLYPH = { ember: '🔥', gale: '🍃', stone: '🗿', tide: '💧', volt: '⚡' };
 const CARD_ICON = {
   ember_strike: 'flame', cinder_slash: 'sword', ignite: 'flame', flare_up: 'flame',
-  wildfire: 'flame', burnout: 'star', backdraft: 'star', ashen_ward: 'shield',
+  wildfire: 'flame', burnout: 'star', backdraft: 'flame', ashen_ward: 'shield',
   emberheart: 'heart', pyre: 'flame', ashfall: 'flame', ember_plate: 'shield',
   quick_cut: 'sword', gust: 'wind', tailwind: 'wind', twin_gale: 'sword',
   flurry: 'sword', cinder_gale: 'wind', expose: 'star', slipstream: 'wind',
   galeforce: 'wind', razor_wind: 'sword', finisher: 'sword', storm_surge: 'wind',
   momentum: 'star', kindling: 'flame', crosswind: 'wind',
   guard: 'shield', stonewall: 'stone', fortify: 'shield', spiked_guard: 'thorn',
-  bramble_wall: 'thorn', shatter: 'stone', avalanche: 'stone', retaliate: 'thorn',
+  bramble_wall: 'thorn', shatter: 'stone', avalanche: 'rockfall', retaliate: 'thorn',
   heavy_slam: 'stone', stoneskin: 'stone', iron_bloom: 'thorn', bulwark: 'shield',
   second_wind: 'heart',
   tide_splash: 'drop', soaking_rain: 'drop', riptide: 'drop', mist_veil: 'shield',
-  tidal_wave: 'drop', maelstrom: 'star',
+  tidal_wave: 'drop', maelstrom: 'wave',
   spark_strike: 'bolt', static_field: 'bolt', arc_lash: 'bolt',
-  overcharge: 'bolt', thunderclap: 'bolt', tempest: 'star',
+  overcharge: 'bolt', thunderclap: 'bolt', tempest: 'storm',
 };
 
 // ---- the renderer ------------------------------------------------------------
@@ -560,7 +560,14 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 1.2;
     rr(ctx, x + 5 * s, cy + 5 * s, w - 10 * s, h - 10 * s, 9 * s);
     ctx.stroke();
-    text(ctx, card.name, x + w / 2 + 8 * s, cy + 24 * s, 16.5 * s, PALETTE.ink, 'center', 'bold');
+    // Name auto-shrinks to fit between the cost orb and the upgrade star,
+    // so long names (Thunderclap, Bramble Wall) never slide under either.
+    const nameAvail = w - 64 * s;
+    let nameSize = 16.5 * s;
+    ctx.font = `bold ${nameSize}px Georgia, 'Times New Roman', serif`;
+    const nameW = ctx.measureText(card.name).width;
+    if (nameW > nameAvail) nameSize *= nameAvail / nameW;
+    text(ctx, card.name, x + w / 2 + 8 * s, cy + 24 * s, nameSize, PALETTE.ink, 'center', 'bold');
     text(ctx, `${fam.label} • ${card.type}`, x + w / 2 + 8 * s, cy + 43 * s, 11.5 * s, fam.bright, 'center', 'bold');
     // Art window: family sky, ridge silhouette, pixel icon large.
     const ax = x + 11 * s;
@@ -778,7 +785,9 @@ export function createRenderer(canvas) {
     drawTopBar(game);
     const banner = combat.tier === 'boss' ? '👑 BOSS — The Ashen King'
       : combat.tier === 'elite' ? '💀 ELITE BATTLE' : '⚔ BATTLE';
-    pill(ctx, 18, 72, `${banner}   •   Turn ${combat.turn}`,
+    const reactionCount = game.run.stats.reactions || 0;
+    pill(ctx, 18, 72, `${banner}   •   Turn ${combat.turn}`
+      + (reactionCount > 0 ? `   •   ⚡ Reactions ×${reactionCount}` : ''),
       { size: 17, color: combat.tier === 'boss' ? PALETTE.gold : PALETTE.ink, edge: PALETTE.ember });
     const logs = combat.log.slice(-3);
     if (logs.length > 0) {
@@ -1092,14 +1101,24 @@ export function createRenderer(canvas) {
   }
 
   function drawTitle(game, t) {
-    const run = game.run;
     displayText(ctx, 'EMBERFALL', 640, 150, 88, PALETTE.emberBright);
     displayText(ctx, 'E X P E D I T I O N', 640, 216, 34, PALETTE.ink);
     text(ctx, 'A lone ember-keeper crosses the cursed ash-waste to dethrone the Ashen King.',
-      640, 262, 18, PALETTE.ink, 'center', 'bold');
-    displayText(ctx, 'Stack Burn  →  DETONATE  →  stagger their biggest attack', 640, 292, 21, PALETTE.emberBright);
-    displayText(ctx, '🔥+⚡ OVERLOAD   🔥+💧 VAPORIZE   ⚡+💧 ELECTRO-CHARGED   🍃 SWIRL   🗿 CRYSTALLIZE',
-      640, 322, 16, PALETTE.ink);
+      640, 260, 18, PALETTE.ink, 'center', 'bold');
+    displayText(ctx, 'Stack Burn  →  DETONATE  →  stagger their biggest attack', 640, 288, 21, PALETTE.emberBright);
+    // Reaction cheat-line on its own dark band, clear of the badges below
+    // and of the keeper / King sprites flanking the title.
+    const cheat = '🔥+⚡ OVERLOAD   🔥+💧 VAPORIZE   ⚡+💧 ELECTRO-CHARGED   🍃 SWIRL   🗿 CRYSTALLIZE';
+    ctx.font = "bold 16px Georgia, 'Times New Roman', serif";
+    const cheatW = ctx.measureText(cheat).width + 44;
+    ctx.fillStyle = 'rgba(14,9,6,0.78)';
+    rr(ctx, 640 - cheatW / 2, 306, cheatW, 34, 17);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.panelEdge;
+    ctx.lineWidth = 1.5;
+    rr(ctx, 640 - cheatW / 2, 306, cheatW, 34, 17);
+    ctx.stroke();
+    displayText(ctx, cheat, 640, 324, 16, PALETTE.ink);
     const features = [
       `🂡 ${CARD_LIST.length} CARDS`, `⚔ ${ENEMY_LIST.length} FOE KINDS`,
       `🏆 ${RELIC_LIST.length} RELICS`, '🗺 2 FLOORS', '✦ 5 ELEMENTS',
@@ -1108,13 +1127,13 @@ export function createRenderer(canvas) {
     const widths = features.map((f) => ctx.measureText(f).width + 28);
     let fxPos = 640 - (widths.reduce((a, b) => a + b, 0) + (features.length - 1) * 12) / 2;
     features.forEach((f, i) => {
-      pill(ctx, fxPos, 338, f, { size: 15, color: PALETTE.ink, edge: PALETTE.ember });
+      pill(ctx, fxPos, 350, f, { size: 15, color: PALETTE.ink, edge: PALETTE.ember });
       fxPos += widths[i] + 12;
     });
     button(500, 408, 280, 58, '▶  Begin Expedition', 'begin', null, { size: 22, accent: PALETTE.ember });
     text(ctx, 'Mouse + keyboard  •  Click a card, then an enemy  •  1–9 play cards, E ends turn',
       640, 502, 14, PALETTE.inkDim, 'center');
-    text(ctx, `Seed ${run.seed}  •  3 energy a turn  •  5 cards drawn  •  Every enemy shows its intent`,
+    text(ctx, 'Seeded runs  •  3 energy a turn  •  5 cards drawn  •  Every enemy shows its intent',
       640, 528, 14, PALETTE.inkFaint, 'center');
     button(1120, 11, 140, 38, isMuted() ? '🔇 Muted' : '🔊 Sound', 'mute', null, { size: 14 });
   }
@@ -1322,8 +1341,10 @@ export function createRenderer(canvas) {
     const run = game.run;
     drawPixelBackground(t, run.act || 1);
     if (game.screen === SCREEN_TITLE) {
-      drawKeeperPixel(t, { x: 196, feetY: 648, h: 92 });
-      drawSprite('ashen_king', 1030 / 4, 392 / 4, 74, t, {});
+      // Flanking sprites stay below the cheat-line/badges band (y <= 381)
+      // so no sprite pixels sit behind title text.
+      drawKeeperPixel(t, { x: 150, feetY: 668, h: 72 });
+      drawSprite('ashen_king', 1100 / 4, 500 / 4, 56, t, {});
     } else if (game.screen === SCREEN_COMBAT && game.combat) {
       for (const e of game.combat.enemies) {
         if (e.alive) drawEnemyPixel(e, t);

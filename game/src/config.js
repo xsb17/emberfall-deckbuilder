@@ -65,7 +65,7 @@ export const AURAS = {
 export const CARD_W = 156;
 export const CARD_H = 202;
 export const HAND_Y = 496;
-export const HAND_SPACING = 164;
+export const HAND_SPACING = 170;
 
 // Enemy layout in combat.
 export const ENEMY_Y = 238;

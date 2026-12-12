@@ -606,6 +606,66 @@ const ICONS = {
       '..............',
     ],
   },
+  // Maelstrom: a whirlpool — broken rings spiralling into a bright eye.
+  wave: {
+    palette: { B: '#3d8ab0', b: '#7fc4e0', W: '#d8f4ff', D: '#1d4257' },
+    rows: [
+      '..............',
+      '....bbbbbb....',
+      '..bbBBBBBBbb..',
+      '.bBB......BBb.',
+      '.bB..bbbb..Bb.',
+      '..B.bBWWBb.B..',
+      '..B.bWWWWb.B..',
+      '..B.bBWWBb.B..',
+      '.bB..bbbb..Bb.',
+      '.bBB......BBb.',
+      '..bbBBBBBBbb..',
+      '....bbbbbb....',
+      '..............',
+      '..............',
+    ],
+  },
+  // Avalanche: a snow-and-rock slide pouring down a diagonal slope.
+  rockfall: {
+    palette: { B: '#7d7260', b: '#9a8f7d', W: '#e8e2d4', D: '#463e34' },
+    rows: [
+      '..........WWWW',
+      '........WWWWWW',
+      '......WWbbWWWW',
+      '....WWbbbbWW..',
+      '..WWbbBBBB....',
+      '.WbbBBBBBB..b.',
+      'bbBBBBBBBB....',
+      'BBBBBBBBBB.b..',
+      '.DDBBBBBBDD...',
+      '..DDDDDDDD....',
+      '..............',
+      '..............',
+      '..............',
+      '..............',
+    ],
+  },
+  // Tempest: a storm cloud with the bolt dropping out of it.
+  storm: {
+    palette: { P: '#9a6ac9', p: '#c9a8e8', Y: '#e8c85a', D: '#3d2a5c' },
+    rows: [
+      '..............',
+      '....PPPPPP....',
+      '..PPppppppPP..',
+      '.PppppppppppP.',
+      '.PPPPPPPPPPPP.',
+      '..DDPPPPPPDD..',
+      '.....YYYY.....',
+      '....YYYY......',
+      '...YYYYYYY....',
+      '..YYYYYYYY....',
+      '.....YYYY.....',
+      '....YYYY......',
+      '...YYY........',
+      '..YY..........',
+    ],
+  },
 };
 
 export function iconCanvas(name) {

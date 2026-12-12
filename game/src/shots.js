@@ -182,6 +182,7 @@ export function stageShot(name, run, startRun, enterNode) {
   run.act = 2;
   run.map = generateMap(run.rng, 2);
   run.stats.roomsCleared = 8;
+  run.stats.reactions = 7; // a reaction-heavy run by floor 2 (banner counter)
   run.map.columns[0][0].cleared = true;
   run.map.columns[1][0].cleared = true;
   run.map.columns[2][0].cleared = true;
@@ -219,11 +220,11 @@ export function stageShot(name, run, startRun, enterNode) {
   ];
   combat.floats = [
     {
-      x: brute.x, y: 92, text: '💥 OVERLOAD!', color: '#ffe14d',
+      x: brute.x, y: 76, text: '💥 OVERLOAD!', color: '#ffe14d',
       life: 0.95, size: 42, decay: 0.62, pop: 0.55, rise: 30,
     },
     {
-      x: brute.x, y: 140, text: 'STAGGERED!', color: '#ffd23c',
+      x: brute.x, y: 148, text: 'STAGGERED!', color: '#ffd23c',
       life: 0.9, size: 30, decay: 0.8, pop: 0.6, rise: 34,
     },
     {

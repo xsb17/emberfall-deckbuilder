@@ -173,8 +173,10 @@ function reactionPopup(combat, enemy, text, color, big = false) {
   // Reaction names punch in and linger ~1s+ so the trigger reads clearly;
   // Overload (big) is the loudest thing on screen.
   if (big) {
-    floatText(combat, enemy.x, enemy.y - 148, text, color, 42,
-      { decay: 0.62, pop: 0.55, rise: 30 });
+    // Anchored above the intent bubble (bubble top is enemy.y - 157) so
+    // OVERLOAD! and the incoming-attack bubble both stay readable.
+    floatText(combat, enemy.x, enemy.y - 164, text, color, 42,
+      { decay: 0.62, pop: 0.55, rise: 20 });
   } else {
     floatText(combat, enemy.x, enemy.y - 132, text, color, 34,
       { decay: 0.85, pop: 0.5, rise: 38 });
@@ -192,7 +194,7 @@ function stagger(run, combat, enemy) {
   if (intentLabel(enemy).kind !== 'big') return;
   if (enemy.telegraph) enemy.telegraph = null;
   else enemy.moveIndex += 1;
-  floatText(combat, enemy.x, enemy.y - 104, 'STAGGERED!', '#ffd23c', 30,
+  floatText(combat, enemy.x, enemy.y - 92, 'STAGGERED!', '#ffd23c', 30,
     { decay: 0.8, pop: 0.6, rise: 34 });
   combat.log.push(`${enemy.name} is staggered out of its charge!`);
 }
