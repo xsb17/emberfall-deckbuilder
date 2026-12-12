@@ -4,6 +4,8 @@
 
 # Emberfall Expedition
 
+**52 cards · 5-family chain reactions · 2 floors to the Ashen King**
+
 A roguelike deckbuilder in the browser: vanilla JavaScript and one canvas, no
 build step, no image assets. Every sprite is drawn in code as pixel art.
 Effects come from a small original pixel-particle engine plus a vendored
@@ -34,7 +36,7 @@ overkill into every other foe — 溢出 OVERKILL, called out in gold.
 
 Five elemental families, and the reactions between them, carry a run.
 Enemies carry **auras** — 🔥 Burn, 💧 Wet, ⚡ Shock — and applying a second
-element triggers a Genshin-style **elemental reaction**:
+element triggers an **elemental reaction**:
 
 - 🔥+⚡ **OVERLOAD** — explosion: heavy damage to *all* enemies, staggers charges.
 - 🔥+💧 **VAPORIZE** — a huge single-target steam burst.
@@ -61,6 +63,8 @@ fire in battle 1; rewards offer three cards from different families (a
 payoff card sometimes swaps into a slot).
 
 ![An elite felled: choose an Ember Sigil and level up](screenshots/2-reward.jpg)
+
+![The branching road across floor 2, the Ashen King waiting at its end](screenshots/3-map.jpg)
 
 ## Content
 
@@ -96,6 +100,8 @@ payoff card sometimes swaps into a slot).
   card flights, aura drips/sparks/flames and ambient embers. The canvas backing store
   matches your display's real pixels (letterboxed to 16:9), so it stays
   sharp on high-DPI screens. Procedural sound effects, mutable with M.
+
+![The Ashen King enraged below half health, his great blow telegraphed — detonate his Burn to stagger it](screenshots/4-boss.jpg)
 
 ## Controls
 

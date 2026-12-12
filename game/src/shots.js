@@ -1,5 +1,5 @@
 // Screenshot scenes and the self-test, both driven by the real rules.
-// ?shot=cover|reward|title|map&seed=N stages a deterministic scene from one
+// ?shot=cover|reward|map|boss&seed=N stages a deterministic scene from one
 // consistent staged run — no faked frames. ?selftest=1 auto-plays many full
 // runs (boon, both floors, boss) and writes PASS/FAIL into the title.
 import { startCombat, playCard, endTurn, aliveEnemies, combatOver, incomingDamage } from './combat.js';
@@ -184,6 +184,71 @@ export function stageShot(name, run, startRun, enterNode) {
     run.hp = 31;
     run.screen = 'victory';
     return 'victory';
+  }
+  if (name === 'boss') {
+    // The end of the same staged run: after the cover battle the keeper
+    // rested, fought, and rested again (no new relic or sigil — still
+    // 16 cards, 4/12 relics, Lv.3), so 15 of 16 rooms are cleared and
+    // the Ashen King is the last door. Turn 4 of the boss fight: the
+    // King dropped below half health last turn and enraged (+4
+    // Strength, harder pattern), and his enraged big blow (16 + 4
+    // Strength + 3 depth = 23) is telegraphed INCOMING. This turn an
+    // Overload (7 + 5*4 + 10 Powder Keg = 37, chain bonus +40% = 51)
+    // just slammed him; he still carries 6 Burn, and Burnout+ is
+    // selected — detonate to stagger the charge.
+    stageRun(run, startRun);
+    stageAfterElite(run);
+    run.hp = 44;
+    run.stats.kills = 23;
+    run.stats.roomsCleared = 15;
+    run.stats.reactions = 19;
+    for (let col = 3; col < 7; col += 1) {
+      const node = run.map.columns[col][0];
+      node.cleared = true;
+      node.visited = true;
+    }
+    enterNode(run, run.map.columns[7][0], { stageOnly: true });
+    const combat = run.combat;
+    combat.turn = 4;
+    const king = combat.enemies[0];
+    king.hp = Math.round(king.maxHp * 0.43); // below half: enraged
+    king.enraged = true;
+    king.strength = 4;
+    king.burn = 6; // Ember Charm's kindling, fed since
+    king.vuln = 1;
+    king.moveIndex = 1; // enrage pattern: attack, big, attack, buff
+    king.telegraph = { kind: 'big', dmg: 16 };
+    combat.block = 12; // Ember Plate+ raised this turn
+    combat.thorns = 3; // Bramble Wall on an earlier turn (thorns persist)
+    combat.powers = { momentum: true };
+    combat.energy = 3;
+    combat.chain = 1; // the Overload that just landed
+    combat.log = [
+      'The Ashen King ENRAGES! +4 Strength.',
+      'OVERLOAD! The Ashen King explodes for 51 damage.',
+    ];
+    // Floats outlive the 90 warm-up steps runShot paints before capture.
+    combat.floats = [
+      {
+        x: king.x - 168, y: 148, text: '💥 OVERLOAD!', color: '#ffe14d',
+        life: 1.7, size: 38, decay: 0.55, pop: 0.55, rise: 8,
+      },
+      {
+        x: king.x + 144, y: 196, text: '-51', color: '#ffe14d',
+        life: 1.7, size: 42, decay: 0.55, pop: 0.8, rise: 30,
+      },
+    ];
+    combat.piles.hand = [
+      makeCard('thunderclap', true), makeCard('burnout', true),
+      makeCard('bramble_wall'), makeCard('tide_splash'),
+      makeCard('ember_plate', true),
+    ];
+    // Hand 5 + discard 3 + draw 8 = the 16-card deck, fully accounted for.
+    combat.piles.draw = combat.piles.draw.slice(0, 8);
+    combat.piles.discard = [makeCard('guard'), makeCard('cinder_gale'), makeCard('spark_strike')];
+    combat.selected = 1; // Burnout+: detonate the 6 Burn, stagger the charge
+    run.screen = 'combat';
+    return 'combat';
   }
   // Cover: the battle right after the elite (column 3), mid-chain. A
   // four-foe pack led by an affixed Enraged Rust Brute. This turn has

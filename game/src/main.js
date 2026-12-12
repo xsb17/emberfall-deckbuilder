@@ -1,7 +1,7 @@
 // Boot and the screen state machine for Emberfall Expedition.
 // Screens: title → boon → map → combat → reward/rest/event → … → victory /
 // defeat, across two floors. ?seed=N fixes the run. ?shot=cover|reward|
-// title|map stages a screenshot scene and paints it twice, setting
+// map|boss stages a screenshot scene and paints it twice, setting
 // window.__shotReady. ?selftest=1 auto-plays many runs and writes PASS/FAIL
 // into the document title.
 import { PLAYER_MAX_HP, REST_HEAL_FRACTION } from './config.js';
