@@ -54,6 +54,11 @@ export const HAND_SPACING = 164;
 export const ENEMY_Y = 238;
 export const ENEMY_R = 76;
 
+// The keeper's anchor: feet on the ground line, centre for effects.
+export const HERO_X = 252;
+export const HERO_FEET_Y = 468;
+export const HERO_Y = 352;
+
 // Map layout.
 export const MAP_LEFT = 175;
 export const MAP_RIGHT = 1105;

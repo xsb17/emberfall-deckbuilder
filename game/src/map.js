@@ -1,20 +1,34 @@
-// The expedition map: one act of branching columns that ends at the boss.
-// A node has a type (battle / elite / rest / treasure / event / boss), a column
-// and row, and links to the next column's nodes. The player may only step to a
-// node linked from the one they stand on.
+// The expedition map: two floors of branching columns. Floor 1 ends at an
+// elite gate; clearing it descends to floor 2, which ends at the Ashen King.
+// A node has a type (battle / elite / rest / treasure / event / boss), a
+// column and row, and links to the next column's nodes. The player may only
+// step to a node linked from the one they stand on.
 import { MAP_LEFT, MAP_RIGHT, MAP_TOP, MAP_BOTTOM } from './config.js';
 
-// Column layout: each entry lists the node types in that column. Six rooms on a road:
-// the road opens with a battle, then forces a choice — elite for a relic or
-// rest — then battle or treasure, rest or event, one last elite, and the boss.
-const COLUMNS = [
-  ['battle'],
-  ['elite', 'rest'],
-  ['battle', 'treasure'],
-  ['rest', 'event'],
-  ['elite'],
-  ['boss'],
-];
+// Column layout per floor: each entry lists the node types in that column.
+// Floor 1 (5 rooms): open with a battle, choose elite-or-rest, battle-or-
+// treasure, rest-or-event, then the elite gate down.
+// Floor 2 (7 rooms): harder battles, two elite chances, the King at the end.
+export const FLOOR_COLUMNS = {
+  1: [
+    ['battle'],
+    ['elite', 'rest'],
+    ['battle', 'treasure'],
+    ['rest', 'event'],
+    ['elite'],
+  ],
+  2: [
+    ['battle'],
+    ['battle', 'event'],
+    ['elite', 'rest'],
+    ['battle', 'treasure'],
+    ['rest', 'event'],
+    ['elite'],
+    ['boss'],
+  ],
+};
+
+export const TOTAL_ROOMS = FLOOR_COLUMNS[1].length + FLOOR_COLUMNS[2].length;
 
 export const NODE_LABELS = {
   battle: 'Battle',
@@ -34,9 +48,10 @@ export const NODE_GLYPHS = {
   boss: '👑',
 };
 
-export function generateMap(rng) {
-  const columns = COLUMNS.map((types, col) => types.map((type, row) => ({
-    id: `c${col}r${row}`,
+export function generateMap(rng, floor = 1) {
+  const layout = FLOOR_COLUMNS[floor] || FLOOR_COLUMNS[1];
+  const columns = layout.map((types, col) => types.map((type, row) => ({
+    id: `f${floor}c${col}r${row}`,
     col, row, type,
     x: 0, y: 0,
     links: [],
@@ -65,13 +80,14 @@ export function generateMap(rng) {
       }
     }
   }
-  return { columns, currentId: null, currentCol: -1 };
+  return { floor, columns, currentId: null, currentCol: -1 };
 }
 
 /** Nodes the player may step to next. */
 export function availableNodes(map) {
   if (map.currentId === null) return map.columns[0];
   const current = findNode(map, map.currentId);
+  if (!current) return [];
   return current.links.map((id) => findNode(map, id)).filter(Boolean);
 }
 
@@ -80,10 +96,7 @@ export function findNode(map, id) {
   return null;
 }
 
-export function mapProgress(map) {
-  // A road visits one room per column, so progress is out of the column
-  // count (6 rooms), not out of every node drawn on the map.
-  const total = map.columns.length;
-  const done = map.columns.flat().filter((n) => n.cleared).length;
-  return { done, total };
+/** True when the node is the last column of floor 1 (the gate down). */
+export function isGateNode(map, node) {
+  return map.floor === 1 && node.col === map.columns.length - 1;
 }

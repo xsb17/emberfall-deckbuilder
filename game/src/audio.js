@@ -47,6 +47,9 @@ export function playSound(name) {
   switch (name) {
     case 'play': blip(520, 0.09, 'triangle', 0.12); break;
     case 'hit': blip(180, 0.12, 'sawtooth', 0.14); blip(120, 0.14, 'square', 0.08, 0.02); break;
+    case 'detonate': blip(70, 0.42, 'sawtooth', 0.22); blip(46, 0.5, 'square', 0.18, 0.02); blip(880, 0.16, 'triangle', 0.1, 0.01); break;
+    case 'hurt': blip(140, 0.16, 'square', 0.14); blip(98, 0.2, 'sawtooth', 0.1, 0.03); break;
+    case 'summon': blip(392, 0.14, 'sine', 0.1); blip(587, 0.18, 'sine', 0.1, 0.09); break;
     case 'block': blip(300, 0.08, 'sine', 0.1); break;
     case 'draw': blip(660, 0.06, 'sine', 0.06); break;
     case 'win': blip(523, 0.12, 'triangle', 0.14); blip(659, 0.12, 'triangle', 0.14, 0.1); blip(784, 0.2, 'triangle', 0.14, 0.2); break;

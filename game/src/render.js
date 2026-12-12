@@ -1,19 +1,26 @@
-// All canvas drawing for Emberfall Expedition. The renderer paints one screen at
-// a time and registers the clickable zones for that frame; main.js dispatches
-// clicks by zone action. Logical field is 1280x720, scaled by CSS.
-// The look: a layered ash-waste — ember sun, ruined towers, two mountain
-// ridges, a cracked glowing ground — with big readable creature silhouettes
-// for the keeper and every foe, so a screenshot reads at a glance.
+// All canvas drawing for Emberfall Expedition. Two layers:
+//   1. A 320x180 pixel frame (background, creature sprites, particle
+//      effects) scaled up with smoothing off — the chunky pixel-art scene.
+//   2. A crisp vector UI layer (cards, text, bars, buttons) drawn at the
+//      canvas backing-store resolution, which tracks the window's real
+//      pixels (CSS size x devicePixelRatio, letterboxed to 16:9), so the
+//      game is sharp on a 2560x1600 display instead of a blurred upscale.
+// Logical field stays 1280x720; zones are registered in logical coords.
 import {
   W, H, PALETTE, FAMILY, CARD_W, CARD_H, HAND_Y, HAND_SPACING, ENEMY_R,
+  HERO_X, HERO_FEET_Y, HERO_Y,
 } from './config.js';
-import { cardStats } from './cards.js';
-import { relicDef } from './relics.js';
-import { intentLabel, aliveEnemies, detonatePreview } from './combat.js';
-import { NODE_LABELS, NODE_GLYPHS, availableNodes, mapProgress } from './map.js';
+import { cardStats, CARD_LIST } from './cards.js';
+import { relicDef, RELIC_LIST } from './relics.js';
+import { intentLabel, aliveEnemies, detonatePreview, POWERS } from './combat.js';
+import { NODE_LABELS, NODE_GLYPHS, availableNodes, TOTAL_ROOMS } from './map.js';
+import { ENEMY_LIST } from './enemies.js';
 import { isMuted } from './audio.js';
+import { createFx, PIXEL_W, PIXEL_H } from './fx.js';
+import { spriteCanvas, spriteSize, spriteColors, iconCanvas } from './sprites.js';
 
 export const SCREEN_TITLE = 'title';
+export const SCREEN_BOON = 'boon';
 export const SCREEN_MAP = 'map';
 export const SCREEN_COMBAT = 'combat';
 export const SCREEN_REWARD = 'reward';
@@ -22,7 +29,7 @@ export const SCREEN_EVENT = 'event';
 export const SCREEN_VICTORY = 'victory';
 export const SCREEN_DEFEAT = 'defeat';
 
-// ---- small drawing helpers -------------------------------------------------
+// ---- crisp-layer drawing helpers -------------------------------------------
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -42,7 +49,6 @@ function text(ctx, str, x, y, size, color, align = 'left', weight = 'normal') {
   ctx.fillText(str, x, y);
 }
 
-/** Display text with a dark outline so it stays legible over the scene. */
 function displayText(ctx, str, x, y, size, color, align = 'center') {
   ctx.font = `bold ${size}px Georgia, 'Times New Roman', serif`;
   ctx.textAlign = align;
@@ -92,12 +98,11 @@ function bar(ctx, x, y, w, h, fraction, fill, bg) {
   ctx.stroke();
 }
 
-/** A labelled pill (status, legend, feature strip). Returns its width. */
 function pill(ctx, x, y, label, opts = {}) {
   const size = opts.size || 14;
   ctx.font = `bold ${size}px Georgia, 'Times New Roman', serif`;
   const w = ctx.measureText(label).width + 26;
-  ctx.fillStyle = opts.bg || 'rgba(20,13,9,0.78)';
+  ctx.fillStyle = opts.bg || 'rgba(20,13,9,0.82)';
   rr(ctx, x, y, w, size + 16, (size + 16) / 2);
   ctx.fill();
   ctx.strokeStyle = opts.edge || PALETTE.panelEdge;
@@ -109,25 +114,57 @@ function pill(ctx, x, y, label, opts = {}) {
 }
 
 const FAMILY_GLYPH = { ember: '🔥', gale: '🍃', stone: '🗿' };
-// One art glyph per card, so a hand reads as distinct cards at a glance.
-const CARD_GLYPH = {
-  ember_strike: '🔥', cinder_slash: '🗡', ignite: '✨', flare_up: '🌋',
-  wildfire: '☄', burnout: '💥', ashen_ward: '🛡', emberheart: '❤',
-  ashfall: '🌧', ember_plate: '🔶', quick_cut: '✂', gust: '💨',
-  tailwind: '🌀', twin_gale: '⚔', expose: '🎯', slipstream: '🍃',
-  galeforce: '🌪', storm_surge: '⛈', kindling: '🪵', crosswind: '🧭',
-  guard: '🛡', stonewall: '🧱', fortify: '🏰', spiked_guard: '🌵',
-  shatter: '💎', heavy_slam: '🔨', stoneskin: '🗿', bulwark: '♜',
-  second_wind: '🌿',
+const CARD_ICON = {
+  ember_strike: 'flame', cinder_slash: 'sword', ignite: 'flame', flare_up: 'flame',
+  wildfire: 'flame', burnout: 'star', backdraft: 'star', ashen_ward: 'shield',
+  emberheart: 'heart', pyre: 'flame', ashfall: 'flame', ember_plate: 'shield',
+  quick_cut: 'sword', gust: 'wind', tailwind: 'wind', twin_gale: 'sword',
+  flurry: 'sword', cinder_gale: 'wind', expose: 'star', slipstream: 'wind',
+  galeforce: 'wind', razor_wind: 'sword', finisher: 'sword', storm_surge: 'wind',
+  momentum: 'star', kindling: 'flame', crosswind: 'wind',
+  guard: 'shield', stonewall: 'stone', fortify: 'shield', spiked_guard: 'thorn',
+  bramble_wall: 'thorn', shatter: 'stone', avalanche: 'stone', retaliate: 'thorn',
+  heavy_slam: 'stone', stoneskin: 'stone', iron_bloom: 'thorn', bulwark: 'shield',
+  second_wind: 'heart',
 };
 
-// ---- the renderer ----------------------------------------------------------
+// ---- the renderer ------------------------------------------------------------
 
 export function createRenderer(canvas) {
-  canvas.width = W;
-  canvas.height = H;
   const ctx = canvas.getContext('2d');
   const zones = [];
+  const fx = createFx(20261212);
+
+  // The pixel frame the scene renders into.
+  const pixelCanvas = document.createElement('canvas');
+  pixelCanvas.width = PIXEL_W;
+  pixelCanvas.height = PIXEL_H;
+  const pctx = pixelCanvas.getContext('2d');
+  pctx.imageSmoothingEnabled = false;
+
+  // Crisp scaling: letterbox the canvas CSS box to 16:9 and size the backing
+  // store to real device pixels. Input mapping uses the CSS rect, so clicks
+  // stay correct at any window size.
+  let viewScale = 1;
+  function resize() {
+    const winW = (typeof window !== 'undefined' && window.innerWidth) || W;
+    const winH = (typeof window !== 'undefined' && window.innerHeight) || H;
+    const cssW = Math.min(winW, (winH * 16) / 9);
+    const cssH = (cssW * 9) / 16;
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+    canvas.style.left = `${(winW - cssW) / 2}px`;
+    canvas.style.top = `${(winH - cssH) / 2}px`;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    viewScale = canvas.width / W;
+    ctx.imageSmoothingEnabled = false;
+  }
+  resize();
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('resize', resize);
+  }
 
   // Seeded scenery, fixed once so screenshots are stable frame to frame.
   let seed = 987654321;
@@ -135,124 +172,232 @@ export function createRenderer(canvas) {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     return seed / 0x7fffffff;
   };
-  const embers = Array.from({ length: 110 }, () => ({
-    x: rnd() * W, y: rnd() * H, r: 0.8 + rnd() * 2.6, s: 0.25 + rnd() * 0.9, p: rnd() * 6.28,
+  const ridgeFar = Array.from({ length: 33 }, (_, i) => ({ x: i * 10, y: 74 + rnd() * 22 }));
+  const ridgeNear = Array.from({ length: 33 }, (_, i) => ({ x: i * 10, y: 96 + rnd() * 16 }));
+  const cracks = Array.from({ length: 30 }, () => ({
+    x: rnd() * PIXEL_W, y: 116 + rnd() * 58, len: 5 + rnd() * 16, a: (rnd() - 0.5) * 0.9,
   }));
-  const ridgeFar = Array.from({ length: 17 }, (_, i) => ({ x: (W / 16) * i, y: 300 + rnd() * 90 }));
-  const ridgeNear = Array.from({ length: 15 }, (_, i) => ({ x: (W / 14) * i, y: 385 + rnd() * 70 }));
-  const cracks = Array.from({ length: 26 }, () => ({
-    x: rnd() * W, y: 470 + rnd() * 230, len: 30 + rnd() * 90, a: (rnd() - 0.5) * 0.7,
+  const rocks = Array.from({ length: 26 }, () => ({
+    x: rnd() * PIXEL_W, y: 110 + rnd() * 12, w: 3 + rnd() * 9, h: 2 + rnd() * 5,
   }));
-  const rocks = Array.from({ length: 22 }, () => ({
-    x: rnd() * W, y: 455 + rnd() * 40, w: 14 + rnd() * 42, h: 8 + rnd() * 20,
+  const ashSpecks = Array.from({ length: 130 }, () => ({
+    x: rnd() * PIXEL_W, y: rnd() * 100, bright: rnd() < 0.24,
   }));
+  const towers = [
+    { x: 18, w: 12, h: 42 }, { x: 288, w: 14, h: 50 }, { x: 252, w: 9, h: 30 },
+    { x: 52, w: 8, h: 24 },
+  ];
 
-  function ridge(points, baseY, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(-20, baseY);
-    for (const p of points) ctx.lineTo(p.x, p.y);
-    ctx.lineTo(W + 20, baseY);
-    ctx.closePath();
-    ctx.fill();
+  function steppedRidge(points, baseY, color) {
+    pctx.fillStyle = color;
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const x0 = points[i].x;
+      const x1 = points[i + 1].x;
+      for (let x = x0; x < x1; x += 2) {
+        const k = (x - x0) / (x1 - x0);
+        const y = Math.round(points[i].y + (points[i + 1].y - points[i].y) * k);
+        pctx.fillRect(x, y, 2, baseY - y);
+      }
+    }
   }
 
-  function tower(x, baseY, w, h, color) {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, baseY - h, w, h);
-    // Broken battlements and one lit window.
-    ctx.fillRect(x - 4, baseY - h - 10, 12, 12);
-    ctx.fillRect(x + w - 8, baseY - h - 14, 12, 16);
-    ctx.fillRect(x + w / 2 - 5, baseY - h - 6, 10, 8);
-    ctx.fillStyle = 'rgba(255,179,71,0.85)';
-    ctx.fillRect(x + w / 2 - 3, baseY - h + 26, 6, 9);
-    ctx.fillRect(x + w / 2 - 3, baseY - h + 58, 6, 9);
-  }
-
-  /** Layered ash-waste: ember sun, towers, ridges, cracked ground, embers. */
-  function drawBackground(t) {
-    const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#1d1424');
-    sky.addColorStop(0.42, '#33201a');
-    sky.addColorStop(0.68, '#4a2a18');
-    sky.addColorStop(1, PALETTE.bgDeep);
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, H);
-    // The ember sun, low over the waste.
-    const sun = ctx.createRadialGradient(880, 315, 10, 880, 315, 330);
-    sun.addColorStop(0, 'rgba(255,170,80,0.75)');
-    sun.addColorStop(0.28, 'rgba(232,106,44,0.38)');
-    sun.addColorStop(1, 'rgba(232,106,44,0)');
-    ctx.fillStyle = sun;
-    ctx.fillRect(500, 0, 780, 660);
-    ctx.fillStyle = '#f5a54a';
-    ctx.beginPath();
-    ctx.arc(880, 315, 62, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,214,150,0.9)';
-    ctx.beginPath();
-    ctx.arc(880, 315, 46, 0, Math.PI * 2);
-    ctx.fill();
+  /** Layered pixel ash-waste: banded sky, ember sun, towers, ridges, ground. */
+  function drawPixelBackground(t, act) {
+    const skyBands = act === 2
+      ? ['#160d20', '#22122a', '#33182a', '#47202a', '#5d2a24', '#6e341e']
+      : ['#1d1424', '#2a1a26', '#3a211c', '#4a2a18', '#5d341e', '#6e4022'];
+    const bandH = Math.ceil(118 / skyBands.length);
+    skyBands.forEach((color, i) => {
+      pctx.fillStyle = color;
+      pctx.fillRect(0, i * bandH, PIXEL_W, bandH);
+      // Dither the seam with the next band's colour.
+      if (i < skyBands.length - 1) {
+        pctx.fillStyle = skyBands[i + 1];
+        for (let x = (i % 2) * 2; x < PIXEL_W; x += 4) {
+          pctx.fillRect(x, (i + 1) * bandH - 1, 2, 1);
+        }
+      }
+    });
+    // Ash specks hanging in the sky.
+    for (const s of ashSpecks) {
+      pctx.fillStyle = s.bright ? 'rgba(255,179,71,0.75)' : 'rgba(201,180,154,0.4)';
+      pctx.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
+    }
+    // The ember sun: glow rings, then a stepped disc.
+    const sunX = 220;
+    const sunY = act === 2 ? 72 : 79;
+    const sunR = act === 2 ? 19 : 16;
+    pctx.save();
+    pctx.globalCompositeOperation = 'lighter';
+    const glow = pctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 86);
+    glow.addColorStop(0, 'rgba(255,150,60,0.5)');
+    glow.addColorStop(0.4, 'rgba(232,106,44,0.22)');
+    glow.addColorStop(1, 'rgba(232,106,44,0)');
+    pctx.fillStyle = glow;
+    pctx.fillRect(sunX - 86, sunY - 86, 172, 172);
+    pctx.restore();
+    for (let y = -sunR; y <= sunR; y += 1) {
+      const half = Math.floor(Math.sqrt(sunR * sunR - y * y));
+      pctx.fillStyle = y < -sunR * 0.35 ? '#f5a54a' : '#e8862c';
+      pctx.fillRect(sunX - half, sunY + y, half * 2, 1);
+    }
+    for (let y = -sunR + 4; y <= sunR - 4; y += 1) {
+      const half = Math.floor(Math.sqrt((sunR - 4) ** 2 - y * y));
+      pctx.fillStyle = '#ffd696';
+      pctx.fillRect(sunX - half, sunY + y, half * 2, 1);
+    }
     // Far ridge and ruined towers, then the near ridge.
-    ridge(ridgeFar, 470, '#2b1d20');
-    tower(105, 452, 44, 150, '#241a1e');
-    tower(1150, 458, 52, 185, '#241a1e');
-    tower(1015, 450, 30, 105, '#2b1d20');
-    ridge(ridgeNear, 500, '#1f1512');
-    // Ground: dark ash plane with glowing cracks and scattered rocks.
-    const ground = ctx.createLinearGradient(0, 450, 0, H);
-    ground.addColorStop(0, '#2a1c13');
-    ground.addColorStop(0.25, '#1d130d');
-    ground.addColorStop(1, '#0d0906');
-    ctx.fillStyle = ground;
-    ctx.fillRect(0, 452, W, H - 452);
-    ctx.strokeStyle = 'rgba(255,150,70,0.16)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, 452);
-    ctx.lineTo(W, 452);
-    ctx.stroke();
+    steppedRidge(ridgeFar, 118, act === 2 ? '#241422' : '#2b1d20');
+    for (const tw of towers) {
+      const baseY = 116;
+      pctx.fillStyle = '#1d1418';
+      pctx.fillRect(tw.x, baseY - tw.h, tw.w, tw.h);
+      pctx.fillRect(tw.x - 1, baseY - tw.h - 3, 3, 3);
+      pctx.fillRect(tw.x + tw.w - 2, baseY - tw.h - 4, 3, 4);
+      pctx.fillRect(tw.x + tw.w / 2 - 1, baseY - tw.h - 2, 3, 2);
+      // Lit windows, one flickering.
+      pctx.fillStyle = '#ffb347';
+      pctx.fillRect(tw.x + tw.w / 2 - 1, baseY - tw.h + 7, 2, 3);
+      if (Math.sin(t * 2.3 + tw.x) > -0.4) {
+        pctx.fillRect(tw.x + tw.w / 2 - 1, baseY - tw.h + 16, 2, 3);
+      }
+    }
+    steppedRidge(ridgeNear, 122, act === 2 ? '#1a1016' : '#1f1512');
+    // Ground: ash plane with a glowing horizon line and cracks.
+    const groundBands = ['#2a1c13', '#221610', '#1a110b', '#120c07', '#0d0906'];
+    groundBands.forEach((color, i) => {
+      pctx.fillStyle = color;
+      pctx.fillRect(0, 113 + i * 14, PIXEL_W, 14);
+    });
+    pctx.fillStyle = 'rgba(255,150,70,0.5)';
+    pctx.fillRect(0, 113, PIXEL_W, 1);
     for (const c of cracks) {
-      ctx.strokeStyle = 'rgba(232,106,44,0.35)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(c.x, c.y);
-      ctx.lineTo(c.x + Math.cos(c.a) * c.len * 0.5, c.y + Math.sin(c.a) * c.len * 0.22);
-      ctx.lineTo(c.x + Math.cos(c.a) * c.len, c.y + Math.sin(c.a) * c.len * 0.3);
-      ctx.stroke();
+      pctx.fillStyle = 'rgba(232,106,44,0.65)';
+      const steps = Math.floor(c.len);
+      for (let i = 0; i < steps; i += 1) {
+        pctx.fillRect(Math.round(c.x + Math.cos(c.a) * i),
+          Math.round(c.y + Math.sin(c.a) * i * 0.4), 1, 1);
+      }
     }
-    ctx.fillStyle = '#150e0a';
+    pctx.fillStyle = '#150e0a';
     for (const r of rocks) {
-      ctx.beginPath();
-      ctx.moveTo(r.x, r.y + r.h);
-      ctx.lineTo(r.x + r.w * 0.35, r.y);
-      ctx.lineTo(r.x + r.w, r.y + r.h);
-      ctx.closePath();
-      ctx.fill();
+      pctx.fillRect(Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h));
+      pctx.fillRect(Math.round(r.x + r.w * 0.3), Math.round(r.y - 1), Math.round(r.w * 0.4), 1);
     }
-    // Drifting embers.
-    for (const e of embers) {
-      const y = ((e.y - t * e.s * 16) % H + H) % H;
-      const x = e.x + Math.sin(t * 0.7 + e.p) * 9;
-      ctx.globalAlpha = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2 + e.p));
-      ctx.fillStyle = e.r > 2.4 ? '#ffb347' : '#e86a2c';
-      ctx.beginPath();
-      ctx.arc(x, y, e.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    // Vignette.
-    const vig = ctx.createRadialGradient(640, 350, 380, 640, 360, 860);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(0,0,0,0.42)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, W, H);
+    // Vignette in chunky steps.
+    pctx.fillStyle = 'rgba(0,0,0,0.35)';
+    pctx.fillRect(0, 0, PIXEL_W, 3);
+    pctx.fillRect(0, PIXEL_H - 4, PIXEL_W, 4);
+    pctx.fillRect(0, 0, 4, PIXEL_H);
+    pctx.fillRect(PIXEL_W - 4, 0, 4, PIXEL_H);
+    pctx.fillStyle = 'rgba(0,0,0,0.18)';
+    pctx.fillRect(0, 3, PIXEL_W, 3);
+    pctx.fillRect(4, 0, 4, PIXEL_H);
+    pctx.fillRect(PIXEL_W - 8, 0, 4, PIXEL_H);
   }
+
+  // ---- pixel creatures -----------------------------------------------------
+
+  const SPRITE_HEIGHTS = {
+    keeper: 60, ember_bat: 30, ash_hound: 34, rust_brute: 42,
+    grave_knight: 46, ashen_king: 54, cinder_imp: 27, ash_wraith: 40,
+    slag_golem: 44, pyre_witch: 46,
+  };
+
+  function drawSprite(id, cx, cy, targetH, t, opts = {}) {
+    const frame = opts.frames ? Math.floor(t * (opts.fps || 5)) % opts.frames : 0;
+    const img = spriteCanvas(id, frame, false);
+    if (!img) return;
+    const size = spriteSize(id, frame);
+    const h = targetH;
+    const w = (size.w / size.h) * h;
+    const bob = opts.bob === false ? 0 : Math.sin(t * 2.1 + cx * 0.05) * 0.9;
+    const x = Math.round(cx - w / 2 + (opts.dx || 0));
+    const y = Math.round(cy - h / 2 + bob + (opts.dy || 0));
+    // Ground shadow.
+    if (opts.shadow !== false) {
+      pctx.fillStyle = 'rgba(0,0,0,0.5)';
+      pctx.beginPath();
+      pctx.ellipse(cx, cy + h / 2 + 2, w * 0.42, 3, 0, 0, Math.PI * 2);
+      pctx.fill();
+    }
+    pctx.drawImage(img, x, y, Math.round(w), Math.round(h));
+    if (opts.flash > 0) {
+      const flashImg = spriteCanvas(id, frame, true);
+      if (flashImg) {
+        pctx.save();
+        pctx.globalAlpha = Math.min(0.9, opts.flash);
+        pctx.drawImage(flashImg, x, y, Math.round(w), Math.round(h));
+        pctx.restore();
+      }
+    }
+    return { x, y, w, h };
+  }
+
+  function drawKeeperPixel(t, opts = {}) {
+    const cx = (opts.x ?? HERO_X) / 4;
+    const feetY = (opts.feetY ?? HERO_FEET_Y) / 4;
+    const h = opts.h ?? SPRITE_HEIGHTS.keeper;
+    drawSprite('keeper', cx, feetY - h / 2, h, t, { flash: opts.flash || 0 });
+    // Staff flame glow (the staff sits right of the cloak).
+    const size = spriteSize('keeper');
+    const w = (size.w / size.h) * h;
+    const flameX = cx + w * 0.47;
+    const flameY = feetY - h * 0.94 + Math.sin(t * 2.1 + cx * 0.05) * 0.9;
+    pctx.save();
+    pctx.globalCompositeOperation = 'lighter';
+    const flick = 1 + Math.sin(t * 6.3) * 0.14;
+    const glow = pctx.createRadialGradient(flameX, flameY, 1, flameX, flameY, 11 * flick);
+    glow.addColorStop(0, 'rgba(255,190,90,0.85)');
+    glow.addColorStop(0.4, 'rgba(232,106,44,0.4)');
+    glow.addColorStop(1, 'rgba(232,106,44,0)');
+    pctx.fillStyle = glow;
+    pctx.fillRect(flameX - 12, flameY - 12, 24, 24);
+    pctx.fillStyle = '#ffe2ae';
+    pctx.fillRect(Math.round(flameX) - 1, Math.round(flameY) - 2, 2, 4);
+    pctx.restore();
+    return { flameX: flameX * 4, flameY: flameY * 4 };
+  }
+
+  function drawEnemyPixel(e, t) {
+    const cx = e.x / 4 + (e.kx || 0) / 4 - (e.lunge || 0) * 5;
+    const cy = e.y / 4;
+    const h = SPRITE_HEIGHTS[e.defId] || 38;
+    // Aura behind elite / boss / charging foes.
+    if (e.elite || e.boss || e.telegraph) {
+      pctx.save();
+      pctx.globalCompositeOperation = 'lighter';
+      const aura = pctx.createRadialGradient(cx, cy, 4, cx, cy, h * 0.95);
+      aura.addColorStop(0, e.telegraph ? 'rgba(229,72,77,0.42)' : 'rgba(232,200,90,0.3)');
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      pctx.fillStyle = aura;
+      pctx.fillRect(cx - h, cy - h, h * 2, h * 2);
+      pctx.restore();
+    }
+    const frames = e.defId === 'ember_bat' ? 2 : e.defId === 'ash_wraith' ? 2 : 1;
+    drawSprite(e.defId, cx, cy, h, t, { flash: e.flash || 0, frames, fps: e.defId === 'ember_bat' ? 7 : 2.4 });
+    // King scepter orb glow / witch orb.
+    if (e.defId === 'ashen_king' || e.defId === 'pyre_witch') {
+      const size = spriteSize(e.defId);
+      const w = (size.w / size.h) * h;
+      const orbX = cx + w * (e.defId === 'ashen_king' ? 0.52 : 0.42);
+      const orbY = cy - h * 0.48;
+      pctx.save();
+      pctx.globalCompositeOperation = 'lighter';
+      const glow = pctx.createRadialGradient(orbX, orbY, 1, orbX, orbY, 9);
+      glow.addColorStop(0, e.defId === 'ashen_king' ? 'rgba(255,190,90,0.9)' : 'rgba(143,227,216,0.85)');
+      glow.addColorStop(1, 'rgba(232,106,44,0)');
+      pctx.fillStyle = glow;
+      pctx.fillRect(orbX - 9, orbY - 9, 18, 18);
+      pctx.restore();
+    }
+  }
+
+  // ---- crisp UI pieces -------------------------------------------------------
 
   function button(x, y, w, h, label, action, data, opts = {}) {
-    const hover = opts.hover;
     const grad = ctx.createLinearGradient(x, y, x, y + h);
-    grad.addColorStop(0, opts.disabled ? '#3a2f26' : (hover ? '#6b4626' : '#4a3220'));
+    grad.addColorStop(0, opts.disabled ? '#3a2f26' : (opts.hover ? '#6b4626' : '#4a3220'));
     grad.addColorStop(1, opts.disabled ? '#2a211a' : '#33220f');
     ctx.fillStyle = grad;
     rr(ctx, x, y, w, h, 9);
@@ -261,7 +406,8 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 2;
     rr(ctx, x, y, w, h, 9);
     ctx.stroke();
-    text(ctx, label, x + w / 2, y + h / 2 + 1, opts.size || 18, opts.disabled ? PALETTE.inkFaint : PALETTE.ink, 'center', 'bold');
+    text(ctx, label, x + w / 2, y + h / 2 + 1, opts.size || 18,
+      opts.disabled ? PALETTE.inkFaint : PALETTE.ink, 'center', 'bold');
     zones.push({ x, y, w, h, action, data });
     return { x, y, w, h };
   }
@@ -269,21 +415,18 @@ export function createRenderer(canvas) {
   function drawTopBar(game) {
     const run = game.run;
     const grad = ctx.createLinearGradient(0, 0, 0, 60);
-    grad.addColorStop(0, 'rgba(16,10,7,0.92)');
-    grad.addColorStop(1, 'rgba(16,10,7,0.72)');
+    grad.addColorStop(0, 'rgba(16,10,7,0.94)');
+    grad.addColorStop(1, 'rgba(16,10,7,0.78)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, 60);
     ctx.fillStyle = 'rgba(232,106,44,0.5)';
     ctx.fillRect(0, 59, W, 1.5);
-    // HP.
     text(ctx, '❤', 24, 31, 22, PALETTE.hp);
     bar(ctx, 50, 18, 225, 24, run.hp / run.maxHp, PALETTE.hp, PALETTE.hpBg);
     displayText(ctx, `${run.hp} / ${run.maxHp}`, 162, 31, 16, PALETTE.ink);
-    // Floor / progress.
-    const prog = mapProgress(run.map);
-    text(ctx, `Floor ${run.floor}  •  Rooms ${prog.done}/${prog.total}`, 300, 31, 15.5, PALETTE.inkDim, 'left', 'bold');
-    // Relics, named by count so the build's depth shows in every screenshot.
-    text(ctx, `RELICS ${run.relics.length}/6`, 648, 31, 13, PALETTE.gold, 'right', 'bold');
+    text(ctx, `Floor ${run.act}  •  Rooms ${run.stats.roomsCleared}/${TOTAL_ROOMS}`,
+      300, 31, 15.5, PALETTE.inkDim, 'left', 'bold');
+    text(ctx, `RELICS ${run.relics.length}/${RELIC_LIST.length}`, 648, 31, 13, PALETTE.gold, 'right', 'bold');
     let rx = 660;
     for (const id of run.relics) {
       const relic = relicDef(id);
@@ -306,17 +449,17 @@ export function createRenderer(canvas) {
     const fam = FAMILY[card.family];
     const w = opts.w || CARD_W;
     const h = opts.h || CARD_H;
-    const s = w / CARD_W; // art scales with the card
+    const s = w / CARD_W;
     const hovered = opts.hovered;
     const selected = opts.selected;
     const cy = selected ? y - 18 : hovered ? y - 22 : y;
     ctx.save();
     if (opts.dim) ctx.globalAlpha = 0.5;
+    if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
     if (selected || hovered) {
       ctx.shadowColor = selected ? 'rgba(232,177,60,0.85)' : 'rgba(255,179,71,0.55)';
       ctx.shadowBlur = 22;
     }
-    // Body with a double frame.
     const grad = ctx.createLinearGradient(x, cy, x, cy + h);
     grad.addColorStop(0, fam.deep);
     grad.addColorStop(0.4, PALETTE.cardBack);
@@ -333,10 +476,9 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 1.2;
     rr(ctx, x + 5 * s, cy + 5 * s, w - 10 * s, h - 10 * s, 9 * s);
     ctx.stroke();
-    // Name plate.
     text(ctx, card.name, x + w / 2 + 8 * s, cy + 24 * s, 16.5 * s, PALETTE.ink, 'center', 'bold');
     text(ctx, `${fam.label} • ${card.type}`, x + w / 2 + 8 * s, cy + 43 * s, 11.5 * s, fam.bright, 'center', 'bold');
-    // Art window: family sky, ridge silhouette, the card's own glyph large.
+    // Art window: family sky, ridge silhouette, pixel icon large.
     const ax = x + 11 * s;
     const ay = cy + 54 * s;
     const aw = w - 22 * s;
@@ -365,19 +507,23 @@ export function createRenderer(canvas) {
     ctx.lineTo(ax + aw, ay + ah);
     ctx.closePath();
     ctx.fill();
-    text(ctx, CARD_GLYPH[card.id] || FAMILY_GLYPH[card.family], x + w / 2, ay + ah / 2 - 2 * s, 40 * s, PALETTE.ink, 'center');
+    const icon = iconCanvas(CARD_ICON[card.id] || 'flame');
+    if (icon) {
+      const iconSize = 52 * s;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(icon, x + w / 2 - iconSize / 2, ay + ah / 2 - iconSize / 2, iconSize, iconSize);
+    }
     ctx.restore();
     ctx.strokeStyle = 'rgba(242,231,213,0.25)';
     ctx.lineWidth = 1;
     rr(ctx, ax, ay, aw, ah, 7 * s);
     ctx.stroke();
-    // Rules text on a dark plate.
     ctx.fillStyle = 'rgba(12,8,5,0.55)';
     rr(ctx, x + 9 * s, cy + 122 * s, w - 18 * s, h - 132 * s, 7 * s);
     ctx.fill();
     wrapText(ctx, opts.textOverride || card.text, x + 15 * s, cy + 138 * s, w - 30 * s,
       13 * s, opts.textOverride ? PALETTE.emberBright : PALETTE.ink, 16.5 * s);
-    // Cost orb, glowing.
+    // Cost orb.
     ctx.save();
     ctx.shadowColor = 'rgba(232,177,60,0.8)';
     ctx.shadowBlur = 12;
@@ -397,250 +543,29 @@ export function createRenderer(canvas) {
     return { x, y: cy, w, h };
   }
 
-  // ---- creatures -----------------------------------------------------------
-  // Each foe is a big silhouette with its own shape, rim light and eyes;
-  // burning foes wear animated flame tongues. `r` is the body radius.
-
-  function ellipse(x, y, rx, ry, color, rot = 0) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function poly(points, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(points[0][0], points[0][1]);
-    for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i][0], points[i][1]);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  function eyes(x, y, gap, r, color = '#ffd9a8') {
-    ctx.save();
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 9;
-    ellipse(x - gap, y, r, r * 1.25, color);
-    ellipse(x + gap, y, r, r * 1.25, color);
-    ctx.restore();
-  }
-
-  function drawCreature(e, t) {
-    const scale = e.boss ? 1.32 : e.elite ? 1.16 : 1;
-    const r = ENEMY_R * scale;
-    const x = e.x;
-    const y = e.y;
-    const bob = Math.sin(t * 2.1 + x * 0.01) * 4;
-    // Ground shadow.
-    ellipse(x, y + r * 1.02, r * 0.95, r * 0.2, 'rgba(0,0,0,0.5)');
-    // Aura behind elite / boss / charging foes.
-    if (e.elite || e.boss || e.telegraph) {
-      const aura = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * 1.7);
-      aura.addColorStop(0, e.telegraph ? 'rgba(229,72,77,0.4)' : 'rgba(232,200,90,0.32)');
-      aura.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = aura;
-      ctx.fillRect(x - r * 1.7, y - r * 1.7, r * 3.4, r * 3.4);
-    }
-    ctx.save();
-    ctx.translate(x, y + bob);
-    if (e.defId === 'ember_bat') {
-      const flap = Math.sin(t * 6 + x) * 0.22;
-      for (const dir of [-1, 1]) {
-        ctx.save();
-        ctx.scale(dir, 1);
-        ctx.rotate(-flap);
-        poly([[r * 0.25, -r * 0.25], [r * 1.55, -r * 0.95], [r * 1.3, -r * 0.1],
-          [r * 1.5, r * 0.3], [r * 0.95, r * 0.28], [r * 0.8, r * 0.62], [r * 0.3, r * 0.4]], '#4a3a63');
-        poly([[r * 0.3, -r * 0.18], [r * 1.3, -r * 0.75], [r * 1.1, -r * 0.05], [r * 0.45, r * 0.25]], '#5d4a7d');
-        ctx.restore();
-      }
-      ellipse(0, 0, r * 0.52, r * 0.66, '#6a568c');
-      ellipse(0, r * 0.18, r * 0.34, r * 0.42, '#8671a8');
-      poly([[-r * 0.34, -r * 0.55], [-r * 0.18, -r * 1.0], [-r * 0.05, -r * 0.6]], '#4a3a63');
-      poly([[r * 0.34, -r * 0.55], [r * 0.18, -r * 1.0], [r * 0.05, -r * 0.6]], '#4a3a63');
-      eyes(0, -r * 0.22, r * 0.18, r * 0.07, '#ffb347');
-      poly([[-r * 0.14, r * 0.08], [-r * 0.06, r * 0.08], [-r * 0.1, r * 0.24]], '#f2e7d5');
-      poly([[r * 0.14, r * 0.08], [r * 0.06, r * 0.08], [r * 0.1, r * 0.24]], '#f2e7d5');
-    } else if (e.defId === 'ash_hound') {
-      // Tail flame.
-      ellipse(r * 0.95, -r * 0.55, r * 0.2, r * 0.34, '#e86a2c', 0.5);
-      ellipse(r * 0.95, -r * 0.55, r * 0.11, r * 0.2, '#ffb347', 0.5);
-      poly([[r * 0.55, -r * 0.2], [r * 1.0, -r * 0.75], [r * 0.85, -r * 0.1]], '#7a5a38');
-      // Legs and body.
-      for (const lx of [-0.62, -0.3, 0.42, 0.72]) {
-        ctx.fillStyle = '#6e5133';
-        ctx.fillRect(r * lx - r * 0.09, r * 0.35, r * 0.18, r * 0.62);
-      }
-      ellipse(r * 0.1, 0, r * 0.88, r * 0.52, '#8a6a42');
-      ellipse(r * 0.1, -r * 0.18, r * 0.8, r * 0.38, '#a37c4e');
-      // Cinder cracks along the back.
-      ctx.strokeStyle = 'rgba(255,150,70,0.8)';
-      ctx.lineWidth = 2.4;
-      for (let i = 0; i < 4; i += 1) {
-        ctx.beginPath();
-        ctx.moveTo(r * (-0.45 + i * 0.32), -r * 0.42);
-        ctx.lineTo(r * (-0.32 + i * 0.32), -r * 0.12);
-        ctx.stroke();
-      }
-      // Head, snout, ear, jaw.
-      ellipse(-r * 0.82, -r * 0.38, r * 0.42, r * 0.38, '#96754a');
-      poly([[-r * 1.35, -r * 0.28], [-r * 0.85, -r * 0.5], [-r * 0.8, -r * 0.12], [-r * 1.3, -r * 0.02]], '#7a5a38');
-      poly([[-r * 0.95, -r * 0.68], [-r * 0.72, -r * 1.05], [-r * 0.55, -r * 0.62]], '#5d4429');
-      eyes(-r * 0.88, -r * 0.45, r * 0.001, r * 0.075, '#ffb347');
-      ellipse(-r * 1.32, -r * 0.2, r * 0.07, r * 0.06, '#241a12');
-      poly([[-r * 1.22, -r * 0.05], [-r * 1.12, -r * 0.05], [-r * 1.17, r * 0.12]], '#f2e7d5');
-    } else if (e.defId === 'rust_brute') {
-      // Hulking torso, long arms, small head.
-      for (const dir of [-1, 1]) {
-        poly([[dir * r * 0.55, -r * 0.45], [dir * r * 1.05, r * 0.35], [dir * r * 0.82, r * 0.95],
-          [dir * r * 0.5, r * 0.6], [dir * r * 0.38, -r * 0.1]], '#7d4526');
-        ellipse(dir * r * 0.88, r * 0.92, r * 0.3, r * 0.26, '#93552f');
-      }
-      poly([[-r * 0.62, r * 0.95], [-r * 0.72, -r * 0.55], [-r * 0.3, -r * 0.82],
-        [r * 0.3, -r * 0.82], [r * 0.72, -r * 0.55], [r * 0.62, r * 0.95]], '#a05a3c');
-      poly([[-r * 0.45, r * 0.8], [-r * 0.5, -r * 0.4], [0, -r * 0.62], [r * 0.5, -r * 0.4], [r * 0.45, r * 0.8]], '#b06a44');
-      // Glowing rust cracks on the chest.
-      ctx.strokeStyle = 'rgba(255,170,80,0.9)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.3, -r * 0.2);
-      ctx.lineTo(-r * 0.05, r * 0.15);
-      ctx.lineTo(-r * 0.22, r * 0.55);
-      ctx.moveTo(r * 0.28, -r * 0.3);
-      ctx.lineTo(r * 0.08, r * 0.05);
-      ctx.lineTo(r * 0.3, r * 0.45);
-      ctx.stroke();
-      ellipse(0, -r * 0.78, r * 0.34, r * 0.3, '#8a4f30');
-      poly([[-r * 0.34, -r * 0.95], [r * 0.34, -r * 0.95], [r * 0.26, -r * 0.78], [-r * 0.26, -r * 0.78]], '#5d3a22');
-      eyes(0, -r * 0.8, r * 0.15, r * 0.06, '#ffcf8a');
-      ctx.fillStyle = '#3a2415';
-      ctx.fillRect(-r * 0.16, -r * 0.62, r * 0.32, r * 0.07);
-    } else if (e.defId === 'grave_knight') {
-      // Cape, armor, shield and raised sword.
-      poly([[-r * 0.55, -r * 0.6], [r * 0.55, -r * 0.6], [r * 0.85, r * 1.0], [-r * 0.85, r * 1.0]], '#4a2430');
-      poly([[-r * 0.48, r * 0.95], [-r * 0.55, -r * 0.35], [-r * 0.25, -r * 0.62],
-        [r * 0.25, -r * 0.62], [r * 0.55, -r * 0.35], [r * 0.48, r * 0.95]], '#9d968a');
-      poly([[-r * 0.34, r * 0.8], [-r * 0.38, -r * 0.3], [0, -r * 0.5], [r * 0.38, -r * 0.3], [r * 0.34, r * 0.8]], '#b8b0a0');
-      ctx.strokeStyle = 'rgba(70,60,50,0.8)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 0.5);
-      ctx.lineTo(0, r * 0.8);
-      ctx.moveTo(-r * 0.38, r * 0.1);
-      ctx.lineTo(r * 0.38, r * 0.1);
-      ctx.stroke();
-      ellipse(0, r * 0.28, r * 0.13, r * 0.17, '#e86a2c');
-      // Shield (left) with ember crest.
-      poly([[-r * 1.05, -r * 0.35], [-r * 0.55, -r * 0.5], [-r * 0.55, r * 0.45],
-        [-r * 0.8, r * 0.85], [-r * 1.05, r * 0.45]], '#6e675c');
-      poly([[-r * 0.95, -r * 0.25], [-r * 0.65, -r * 0.36], [-r * 0.65, r * 0.38],
-        [-r * 0.8, r * 0.66], [-r * 0.95, r * 0.38]], '#8a8274');
-      text(ctx, '🔥', -r * 0.8, r * 0.05, r * 0.42, '#ffb347', 'center');
-      // Sword arm raised (right).
-      ctx.strokeStyle = '#8a8274';
-      ctx.lineWidth = r * 0.2;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.5, -r * 0.35);
-      ctx.lineTo(r * 0.92, -r * 0.85);
-      ctx.stroke();
-      ctx.strokeStyle = '#d8d2c4';
-      ctx.lineWidth = r * 0.09;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.92, -r * 0.85);
-      ctx.lineTo(r * 1.28, -r * 1.55);
-      ctx.stroke();
-      ctx.strokeStyle = '#e8c85a';
-      ctx.lineWidth = r * 0.07;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.78, -r * 0.72);
-      ctx.lineTo(r * 1.06, -r * 0.98);
-      ctx.stroke();
-      // Helmet, plume, visor eyes.
-      ellipse(0, -r * 0.82, r * 0.36, r * 0.4, '#a89f8f');
-      poly([[-r * 0.1, -r * 1.18], [r * 0.34, -r * 1.42], [r * 0.42, -r * 1.05], [r * 0.08, -r * 1.05]], '#b03a3a');
-      ctx.fillStyle = '#241c18';
-      ctx.fillRect(-r * 0.26, -r * 0.92, r * 0.52, r * 0.14);
-      eyes(0, -r * 0.85, r * 0.14, r * 0.05, '#ffb347');
-    } else if (e.defId === 'ashen_king') {
-      // Robe, cape, crown, beard and scepter.
-      poly([[-r * 0.6, -r * 0.55], [r * 0.6, -r * 0.55], [r * 1.0, r * 1.02], [-r * 1.0, r * 1.02]], '#3a1f16');
-      poly([[-r * 0.52, r * 1.0], [-r * 0.42, -r * 0.45], [0, -r * 0.66],
-        [r * 0.42, -r * 0.45], [r * 0.52, r * 1.0]], '#6e3a1e');
-      poly([[-r * 0.3, r * 1.0], [-r * 0.22, -r * 0.4], [0, -r * 0.55], [r * 0.22, -r * 0.4], [r * 0.3, r * 1.0]], '#8a4a24');
-      ctx.strokeStyle = '#e8c85a';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.42, -r * 0.42);
-      ctx.lineTo(0, -r * 0.1);
-      ctx.lineTo(r * 0.42, -r * 0.42);
-      ctx.stroke();
-      ellipse(0, r * 0.12, r * 0.15, r * 0.19, '#ffb347');
-      // Scepter with a burning orb.
-      ctx.strokeStyle = '#8a6a30';
-      ctx.lineWidth = r * 0.08;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.72, r * 0.75);
-      ctx.lineTo(r * 0.95, -r * 0.85);
-      ctx.stroke();
-      ctx.save();
-      ctx.shadowColor = 'rgba(255,150,60,0.95)';
-      ctx.shadowBlur = 26;
-      ellipse(r * 0.97, -r * 1.0, r * 0.21, r * 0.21, '#ffb347');
-      ctx.restore();
-      ellipse(r * 0.97, -r * 1.0, r * 0.12, r * 0.12, '#ffe2ae');
-      // Head, ash beard, crown.
-      ellipse(0, -r * 0.82, r * 0.34, r * 0.38, '#c9a582');
-      poly([[-r * 0.3, -r * 0.72], [r * 0.3, -r * 0.72], [r * 0.16, -r * 0.18], [0, -r * 0.34], [-r * 0.16, -r * 0.18]], '#d8d2c8');
-      eyes(0, -r * 0.88, r * 0.14, r * 0.055, '#ff9a3c');
-      poly([[-r * 0.38, -r * 1.08], [-r * 0.38, -r * 1.38], [-r * 0.19, -r * 1.16],
-        [0, -r * 1.48], [r * 0.19, -r * 1.16], [r * 0.38, -r * 1.38], [r * 0.38, -r * 1.08]], '#e8c85a');
-      ellipse(0, -r * 1.18, r * 0.07, r * 0.07, '#e5484d');
-    } else {
-      ellipse(0, 0, r * 0.85, r * 0.85, e.color);
-      text(ctx, e.glyph, 0, 2, r * 0.85, '#ffffff', 'center');
-    }
-    ctx.restore();
-    // Flame tongues while burning — more Burn, taller fire.
-    if (e.burn > 0) {
-      const tongues = Math.min(11, 4 + e.burn);
-      for (let i = 0; i < tongues; i += 1) {
-        const a = (i / tongues) * Math.PI * 2 + 0.4;
-        const fx = x + Math.cos(a) * r * 0.82;
-        const fy = y + bob + Math.sin(a) * r * 0.72 + r * 0.25;
-        const fh = r * (0.32 + 0.14 * Math.sin(t * 7 + i * 1.7)) * (0.7 + Math.min(1, e.burn / 9) * 0.6);
-        poly([[fx - r * 0.11, fy], [fx, fy - fh], [fx + r * 0.11, fy]], 'rgba(232,106,44,0.88)');
-        poly([[fx - r * 0.055, fy], [fx, fy - fh * 0.62], [fx + r * 0.055, fy]], 'rgba(255,190,90,0.95)');
-      }
-    }
-    return r;
-  }
-
-  function drawEnemy(e, hovered, t) {
-    const scale = e.boss ? 1.32 : e.elite ? 1.16 : 1;
-    const r = ENEMY_R * scale;
-    // Intent bubble — big, so the number reads at a glance in a screenshot.
+  function drawEnemyUI(e, hovered, t) {
+    const r = ENEMY_R * (e.boss ? 1.32 : e.elite ? 1.16 : 1);
+    const intent = intentLabel(e);
     const ix = e.x;
     const iy = e.y - r - 58;
     ctx.save();
-    if (intentLabel(e).kind === 'big') {
+    if (intent.kind === 'big') {
       ctx.shadowColor = 'rgba(229,72,77,0.8)';
       ctx.shadowBlur = 16;
     }
-    ctx.fillStyle = intentLabel(e).kind === 'big' ? '#6e1d1d' : 'rgba(24,16,11,0.92)';
+    ctx.fillStyle = intent.kind === 'big' ? '#6e1d1d' : 'rgba(24,16,11,0.92)';
     rr(ctx, ix - 54, iy - 23, 108, 46, 11);
     ctx.fill();
     ctx.restore();
-    ctx.strokeStyle = intentLabel(e).kind === 'big' ? PALETTE.danger : PALETTE.panelEdge;
-    ctx.lineWidth = intentLabel(e).kind === 'big' ? 3 : 2;
+    ctx.strokeStyle = intent.kind === 'big' ? PALETTE.danger : PALETTE.panelEdge;
+    ctx.lineWidth = intent.kind === 'big' ? 3 : 2;
     rr(ctx, ix - 54, iy - 23, 108, 46, 11);
     ctx.stroke();
-    const intent = intentLabel(e);
-    text(ctx, `${intent.icon} ${intent.text}`, ix, iy + 1, 23, intent.kind === 'big' ? '#ffd2d2' : PALETTE.ink, 'center', 'bold');
+    text(ctx, `${intent.icon} ${intent.text}`, ix, iy + 1, 23,
+      intent.kind === 'big' ? '#ffd2d2' : PALETTE.ink, 'center', 'bold');
     if (intent.kind === 'big') {
       displayText(ctx, intent.telegraphed ? '⚠ INCOMING!' : '⚠ CHARGING', ix, iy + 38, 15, PALETTE.danger);
     }
-    drawCreature(e, t);
     if (hovered) {
       ctx.strokeStyle = PALETTE.energy;
       ctx.lineWidth = 3.5;
@@ -650,11 +575,10 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    // Name plate + HP.
     const nameY = e.y + r + 26;
     ctx.font = 'bold 17px Georgia, serif';
     const nameW = ctx.measureText(e.name + (e.elite ? ' (Elite)' : '')).width + 30;
-    ctx.fillStyle = 'rgba(16,10,7,0.78)';
+    ctx.fillStyle = 'rgba(16,10,7,0.82)';
     rr(ctx, e.x - nameW / 2, nameY - 14, nameW, 28, 14);
     ctx.fill();
     ctx.strokeStyle = e.elite || e.boss ? PALETTE.gold : PALETTE.panelEdge;
@@ -664,7 +588,6 @@ export function createRenderer(canvas) {
     text(ctx, e.name + (e.elite ? ' (Elite)' : ''), e.x, nameY + 1, 17, PALETTE.ink, 'center', 'bold');
     bar(ctx, e.x - 72, nameY + 20, 144, 17, e.hp / e.maxHp, PALETTE.hp, PALETTE.hpBg);
     displayText(ctx, `${e.hp}/${e.maxHp}`, e.x, nameY + 29, 12.5, PALETTE.ink);
-    // Status pills: block / vulnerable / strength / thorns.
     const bits = [];
     if (e.block > 0) bits.push(`🛡 ${e.block}`);
     if (e.vuln > 0) bits.push(`💔 ${e.vuln}`);
@@ -676,7 +599,6 @@ export function createRenderer(canvas) {
       const bw = ctx.measureText(label).width + 26;
       pill(ctx, e.x - bw / 2, nameY + 44, label, { size: 14, color: PALETTE.inkDim });
     }
-    // Burn badge: big flame number, impossible to miss.
     if (e.burn > 0) {
       const by = nameY + (bits.length > 0 ? 86 : 62);
       ctx.save();
@@ -694,115 +616,8 @@ export function createRenderer(canvas) {
     }
   }
 
-  /** The keeper: hooded cloak, glowing eyes, ember staff. feetY = ground line. */
-  function drawKeeper(px, feetY, scale, t) {
-    const s = scale;
-    const bob = Math.sin(t * 1.8) * 3 * s;
-    ellipse(px, feetY + 4 * s, 74 * s, 15 * s, 'rgba(0,0,0,0.55)');
-    ctx.save();
-    ctx.translate(px, feetY + bob);
-    ctx.scale(s, s);
-    // Cloak with a warm rim light on the staff side.
-    const cloak = ctx.createLinearGradient(-58, 0, 58, 0);
-    cloak.addColorStop(0, '#2c1e42');
-    cloak.addColorStop(0.62, '#463064');
-    cloak.addColorStop(1, '#6a4a7d');
-    ctx.fillStyle = cloak;
-    ctx.beginPath();
-    ctx.moveTo(0, -218);
-    ctx.quadraticCurveTo(52, -170, 56, -60);
-    ctx.quadraticCurveTo(58, -18, 50, 0);
-    ctx.lineTo(-50, 0);
-    ctx.quadraticCurveTo(-58, -18, -56, -60);
-    ctx.quadraticCurveTo(-52, -170, 0, -218);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,179,71,0.55)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(8, -212);
-    ctx.quadraticCurveTo(54, -165, 56, -60);
-    ctx.stroke();
-    // Cloak folds and hem trim.
-    ctx.strokeStyle = 'rgba(16,9,26,0.65)';
-    ctx.lineWidth = 3;
-    for (const fx of [-30, -8, 18]) {
-      ctx.beginPath();
-      ctx.moveTo(fx, -130);
-      ctx.quadraticCurveTo(fx + 4, -60, fx + 7, -4);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = '#e86a2c';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(-50, -7);
-    ctx.quadraticCurveTo(0, 3, 50, -7);
-    ctx.stroke();
-    // Belt, pouch and lantern.
-    ctx.fillStyle = '#241610';
-    ctx.fillRect(-38, -96, 76, 13);
-    ctx.fillStyle = '#e8c85a';
-    ctx.fillRect(-8, -95, 16, 11);
-    ctx.fillStyle = '#5d4429';
-    rr(ctx, -52, -84, 24, 28, 5);
-    ctx.fill();
-    ctx.save();
-    ctx.shadowColor = 'rgba(255,170,80,0.9)';
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = '#ffb347';
-    rr(ctx, 34, -88, 17, 24, 4);
-    ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = '#3a2a18';
-    ctx.lineWidth = 2.5;
-    rr(ctx, 34, -88, 17, 24, 4);
-    ctx.stroke();
-    // Scarf and hood.
-    poly([[-30, -168], [34, -168], [22, -128], [-4, -142], [-26, -126]], '#b3542e');
-    ellipse(0, -196, 37, 42, '#33224e');
-    ellipse(0, -190, 27, 32, '#170f24');
-    eyes(0, -196, 11, 4.6, '#ffb347');
-    poly([[-37, -210], [0, -252], [30, -214], [8, -226], [-18, -224]], '#463064');
-    // Arm to the staff.
-    ctx.strokeStyle = '#463064';
-    ctx.lineWidth = 17;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(34, -140);
-    ctx.quadraticCurveTo(66, -118, 76, -88);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-    // Ember staff: shaft, claw prongs and a big living flame.
-    ctx.strokeStyle = '#6b543a';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(78, 2);
-    ctx.lineTo(78, -196);
-    ctx.stroke();
-    ctx.strokeStyle = '#8a6a42';
-    ctx.lineWidth = 4;
-    for (const dir of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(78, -188);
-      ctx.quadraticCurveTo(78 + dir * 22, -206, 78 + dir * 15, -232);
-      ctx.stroke();
-    }
-    const flick = 1 + Math.sin(t * 6.3) * 0.09;
-    ctx.save();
-    ctx.shadowColor = 'rgba(255,150,60,0.95)';
-    ctx.shadowBlur = 34;
-    ellipse(78, -224, 21 * flick, 30 * flick, '#e86a2c');
-    ctx.restore();
-    ellipse(78, -218, 12 * flick, 19 * flick, '#ffb347');
-    ellipse(78, -210, 6, 10, '#ffe2ae');
-    ctx.restore();
-  }
-
-  function drawPlayerFigure(game, t) {
+  function drawPlayerStatus(game) {
     const combat = game.combat;
-    const px = 252;
-    const feetY = 468;
-    drawKeeper(px, feetY, 1.06, t);
-    // Block / powers / vulnerable as one readable pill under the name.
     const bits = [];
     if (combat) {
       if (combat.block > 0) bits.push(`🛡 Block ${combat.block}`);
@@ -811,21 +626,51 @@ export function createRenderer(canvas) {
       if (combat.vuln > 0) bits.push('💔 Vulnerable');
       const powers = Object.keys(combat.powers);
       if (powers.length > 0) {
-        bits.push(`✦ ${powers.map((p) => (p === 'emberheart' ? 'Emberheart' : p === 'stoneskin' ? 'Stoneskin' : 'Kindling')).join(' · ')}`);
+        bits.push(`✦ ${powers.map((p) => POWERS[p].name).join(' · ')}`);
       }
     }
     if (bits.length > 0) {
       const joined = bits.join('   ');
       ctx.font = 'bold 14px Georgia, serif';
       const bw = ctx.measureText(joined).width + 28;
-      pill(ctx, px - bw / 2, feetY - 268, joined,
+      pill(ctx, HERO_X - bw / 2, HERO_FEET_Y - 268, joined,
         { size: 14, color: PALETTE.ink, edge: PALETTE.ember });
     }
   }
 
+  function drawPile(x, y, count, label, action) {
+    for (const off of [5, 0]) {
+      ctx.fillStyle = off ? '#1d140d' : '#2e2015';
+      rr(ctx, x + off, y - off, 66, 92, 8);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.panelEdge;
+      ctx.lineWidth = 2;
+      rr(ctx, x + off, y - off, 66, 92, 8);
+      ctx.stroke();
+    }
+    text(ctx, '🔥', x + 33, y + 26, 24, PALETTE.ember, 'center');
+    displayText(ctx, String(count), x + 33, y + 56, 23, PALETTE.ink);
+    text(ctx, label, x + 33, y + 78, 10.5, PALETTE.inkDim, 'center', 'bold');
+    zones.push({ x, y: y - 5, w: 71, h: 97, action, data: null });
+  }
+
+  // Card-fly ghosts: a played card arcs from its hand slot to its target.
+  const cardFlights = [];
+  let lastHandRects = [];
+
+  function cardPlayed(inst, handIndex, target) {
+    const from = lastHandRects[handIndex] || { x: 560, y: HAND_Y, w: CARD_W, h: CARD_H };
+    cardFlights.push({
+      inst,
+      fromX: from.x, fromY: from.y,
+      toX: target ? target.x - 40 : HERO_X - 40,
+      toY: target ? target.y - 60 : HERO_Y - 80,
+      t: 0, dur: 0.34,
+    });
+  }
+
   function drawCombat(game, t) {
     const combat = game.combat;
-    // Detonate preview target: the hovered enemy, else the most-burning foe.
     function detonatePreviewFor(card) {
       const alive = aliveEnemies(combat);
       if (alive.length === 0) return null;
@@ -837,42 +682,34 @@ export function createRenderer(canvas) {
       if (!target) target = alive.reduce((best, e) => (e.burn > best.burn ? e : best), alive[0]);
       return detonatePreview(combat, card, target);
     }
-    const shake = combat.shake > 0 ? combat.shake : 0;
-    const sx = shake ? Math.sin(t * 47) * shake : 0;
-    const sy = shake ? Math.cos(t * 39) * shake : 0;
-    ctx.save();
-    ctx.translate(sx, sy);
     drawTopBar(game);
-    // Room banner, top-left so the foes own the centre.
     const banner = combat.tier === 'boss' ? '👑 BOSS — The Ashen King'
       : combat.tier === 'elite' ? '💀 ELITE BATTLE' : '⚔ BATTLE';
     pill(ctx, 18, 72, `${banner}   •   Turn ${combat.turn}`,
       { size: 17, color: combat.tier === 'boss' ? PALETTE.gold : PALETTE.ink, edge: PALETTE.ember });
-    // Combat log panel under the banner.
     const logs = combat.log.slice(-3);
     if (logs.length > 0) {
-      ctx.fillStyle = 'rgba(14,9,6,0.62)';
-      rr(ctx, 18, 116, 318, 22 + logs.length * 19, 9);
+      ctx.fillStyle = 'rgba(14,9,6,0.66)';
+      rr(ctx, 18, 116, 330, 22 + logs.length * 19, 9);
       ctx.fill();
       ctx.strokeStyle = 'rgba(74,54,38,0.8)';
       ctx.lineWidth = 1.2;
-      rr(ctx, 18, 116, 318, 22 + logs.length * 19, 9);
+      rr(ctx, 18, 116, 330, 22 + logs.length * 19, 9);
       ctx.stroke();
       logs.forEach((line, i) => text(ctx, line, 30, 134 + i * 19, 13, PALETTE.inkDim, 'left'));
     }
-    // Enemies.
     for (const e of combat.enemies) {
       if (!e.alive) continue;
       const hovered = game.hoverZone && game.hoverZone.action === 'enemy'
         && game.hoverZone.data === combat.enemies.indexOf(e);
-      drawEnemy(e, hovered, t);
+      drawEnemyUI(e, hovered, t);
       const r = ENEMY_R * (e.boss ? 1.32 : e.elite ? 1.16 : 1);
       zones.push({
         x: e.x - r - 14, y: e.y - r - 84, w: (r + 14) * 2, h: r * 2 + 190,
         action: 'enemy', data: combat.enemies.indexOf(e),
       });
     }
-    drawPlayerFigure(game, t);
+    drawPlayerStatus(game);
     // Energy orb.
     ctx.save();
     ctx.shadowColor = 'rgba(232,177,60,0.75)';
@@ -892,15 +729,12 @@ export function createRenderer(canvas) {
     ctx.stroke();
     displayText(ctx, `${combat.energy}`, 92, 608, 32, PALETTE.energy);
     text(ctx, `/${combat.energyMax} ENERGY`, 92, 640, 11, PALETTE.inkDim, 'center', 'bold');
-    // Piles.
     drawPile(24, 482, combat.piles.draw.length, 'DRAW', 'pile-draw');
     drawPile(1190, 482, combat.piles.discard.length, 'DISCARD', 'pile-discard');
     text(ctx, `Exhaust ${combat.piles.exhaust.length}`, 1223, 592, 12, PALETTE.inkFaint, 'center', 'bold');
-    // End Turn.
-    const endDisabled = !!combat.result;
     button(1082, 632, 174, 52, 'End Turn  [E]', 'end-turn', null,
-      { disabled: endDisabled, accent: PALETTE.ember, size: 19 });
-    // Hand. Wide hands compress so every card stays on screen.
+      { disabled: !!combat.result, accent: PALETTE.ember, size: 19 });
+    // Hand.
     const hand = combat.piles.hand;
     const spacing = hand.length > 1
       ? Math.min(HAND_SPACING, (1120 - CARD_W) / (hand.length - 1))
@@ -908,12 +742,12 @@ export function createRenderer(canvas) {
     const totalW = hand.length * spacing - (spacing - CARD_W);
     const startX = 652 - totalW / 2;
     let selectedRect = null;
+    lastHandRects = [];
     hand.forEach((inst, i) => {
       const x = startX + i * spacing;
       const hovered = game.hoverZone && game.hoverZone.action === 'play-card' && game.hoverZone.data === i;
       const selected = combat.selected === i;
       const stats = cardStats(inst);
-      // A selected detonate card shows its predicted payoff on the card itself.
       let textOverride = null;
       if (selected && stats.dmgPerBurn) {
         const preview = detonatePreviewFor(stats);
@@ -924,11 +758,12 @@ export function createRenderer(canvas) {
       const rect = drawCard(x, HAND_Y, inst, {
         hovered, selected, dim: stats.cost > combat.energy && !selected, textOverride,
       });
+      lastHandRects[i] = rect;
       if (selected) selectedRect = rect;
       zones.push({ x: rect.x, y: rect.y, w: rect.w, h: rect.h, action: 'play-card', data: i });
       text(ctx, `[${i + 1}]`, x + CARD_W / 2, HAND_Y + CARD_H + 13, 11, PALETTE.inkFaint, 'center');
     });
-    // Targeting arc from the selected card to its likely target.
+    // Targeting arc.
     if (selectedRect && hand[combat.selected]) {
       const sel = cardStats(hand[combat.selected]);
       const preview = sel.dmgPerBurn ? detonatePreviewFor(sel) : null;
@@ -955,7 +790,7 @@ export function createRenderer(canvas) {
         ctx.restore();
       }
     }
-    // Hint bar above the hand.
+    // Hint bar.
     let hint = 'Click a card to play it  •  Number keys play cards  •  E ends your turn';
     let hintColor = PALETTE.inkDim;
     if (combat.selected >= 0 && hand[combat.selected]) {
@@ -973,42 +808,45 @@ export function createRenderer(canvas) {
     }
     ctx.font = 'bold 14.5px Georgia, serif';
     const hintW = Math.min(1120, ctx.measureText(hint).width + 36);
-    pill(ctx, 652 - hintW / 2, 462, hint, { size: 14.5, color: hintColor, edge: PALETTE.ember });
-    // Floating damage numbers, outlined so they land.
-    for (const f of combat.floats) {
-      ctx.globalAlpha = Math.max(0, Math.min(1, f.life));
-      displayText(ctx, f.text, f.x, f.y - (1 - f.life) * 40, (f.size || 20) + 5, f.color);
-      ctx.globalAlpha = 1;
-    }
-    ctx.restore();
+    pill(ctx, 652 - hintW / 2, 448, hint, { size: 14.5, color: hintColor, edge: PALETTE.ember });
+    drawFloats(combat);
+    drawCardFlights();
   }
 
-  function drawPile(x, y, count, label, action) {
-    // A little stacked-deck look: two offset card backs.
-    for (const off of [5, 0]) {
-      ctx.fillStyle = off ? '#1d140d' : '#2e2015';
-      rr(ctx, x + off, y - off, 66, 92, 8);
-      ctx.fill();
-      ctx.strokeStyle = PALETTE.panelEdge;
-      ctx.lineWidth = 2;
-      rr(ctx, x + off, y - off, 66, 92, 8);
-      ctx.stroke();
+  function drawFloats(combat) {
+    for (const f of combat.floats) {
+      const age = 1 - f.life;
+      const pop = 1 + 0.4 * Math.max(0, 1 - age * 5);
+      ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 1.6));
+      displayText(ctx, f.text, f.x, f.y - age * 46, ((f.size || 20) + 5) * pop, f.color);
+      ctx.globalAlpha = 1;
     }
-    text(ctx, '🔥', x + 33, y + 26, 24, PALETTE.ember, 'center');
-    displayText(ctx, String(count), x + 33, y + 56, 23, PALETTE.ink);
-    text(ctx, label, x + 33, y + 78, 10.5, PALETTE.inkDim, 'center', 'bold');
-    zones.push({ x, y: y - 5, w: 71, h: 97, action, data: null });
+  }
+
+  function drawCardFlights() {
+    for (const flight of cardFlights) {
+      const k = Math.min(1, flight.t / flight.dur);
+      const ease = 1 - (1 - k) * (1 - k);
+      const x = flight.fromX + (flight.toX - flight.fromX) * ease;
+      const y = flight.fromY + (flight.toY - flight.fromY) * ease - Math.sin(k * Math.PI) * 70;
+      const scale = 1 - k * 0.45;
+      drawCard(x, y, flight.inst, {
+        w: CARD_W * scale, h: CARD_H * scale, alpha: 1 - k * 0.35,
+      });
+    }
   }
 
   function drawMap(game, t) {
     const run = game.run;
     drawTopBar(game);
-    displayText(ctx, 'THE ASH-WASTE — choose your next room', 640, 94, 27, PALETTE.ink);
-    text(ctx, 'Click a glowing room to travel there. Elites and treasure grant relics; the road ends at the Ashen King.',
-      640, 124, 15, PALETTE.inkDim, 'center');
+    const floorName = run.act === 1 ? 'FLOOR 1 — THE ASH-WASTE' : 'FLOOR 2 — THE KING\'S PYRE';
+    displayText(ctx, `${floorName} — choose your next room`, 640, 94, 27, PALETTE.ink);
+    text(ctx, run.act === 1
+      ? 'Click a glowing room to travel. The elite at the road\'s end guards the way down.'
+      : 'Click a glowing room to travel. Elites and treasure grant relics; the road ends at the Ashen King.',
+    640, 124, 15, PALETTE.inkDim, 'center');
     const map = run.map;
     const avail = availableNodes(map).map((n) => n.id);
-    // Map panel: a filled parchment of the waste, not an empty box.
     const panelGrad = ctx.createLinearGradient(0, 140, 0, 602);
     panelGrad.addColorStop(0, 'rgba(38,24,15,0.88)');
     panelGrad.addColorStop(0.55, 'rgba(24,15,10,0.88)');
@@ -1019,13 +857,11 @@ export function createRenderer(canvas) {
     ctx.save();
     rr(ctx, 64, 140, 1152, 462, 18);
     ctx.clip();
-    // Ember sun glow behind the boss end of the road.
     const sun = ctx.createRadialGradient(1105, 353, 20, 1105, 353, 340);
     sun.addColorStop(0, 'rgba(232,106,44,0.30)');
     sun.addColorStop(1, 'rgba(232,106,44,0)');
     ctx.fillStyle = sun;
     ctx.fillRect(64, 140, 1152, 462);
-    // Ruined skyline along the panel floor.
     ctx.fillStyle = 'rgba(10,6,4,0.55)';
     const towers = [[90, 70], [210, 110], [350, 64], [500, 96], [660, 72], [820, 118], [980, 80], [1120, 104]];
     for (const [tx, th] of towers) {
@@ -1037,7 +873,6 @@ export function createRenderer(canvas) {
       ctx.closePath();
       ctx.fill();
     }
-    // Ash drifts: deterministic speckles so the panel reads as terrain.
     for (let i = 0; i < 260; i += 1) {
       const ax = 80 + ((i * 173) % 1120);
       const ay = 156 + ((i * 97) % 430);
@@ -1046,7 +881,6 @@ export function createRenderer(canvas) {
       ctx.arc(ax, ay, i % 5 === 0 ? 2.2 : 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Faint column guides under each room column.
     ctx.strokeStyle = 'rgba(201,180,154,0.10)';
     ctx.lineWidth = 1.5;
     for (const col of map.columns) {
@@ -1060,7 +894,6 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 2;
     rr(ctx, 64, 140, 1152, 462, 18);
     ctx.stroke();
-    // Roads: glow underlay, travelled roads brighter.
     for (const col of map.columns) {
       for (const node of col) {
         for (const linkId of node.links) {
@@ -1085,7 +918,6 @@ export function createRenderer(canvas) {
         }
       }
     }
-    // Nodes.
     for (const col of map.columns) {
       for (const node of col) {
         const isAvail = avail.includes(node.id);
@@ -1132,8 +964,10 @@ export function createRenderer(canvas) {
         text(ctx, NODE_GLYPHS[node.type], node.x, node.y + 1, node.type === 'boss' ? 44 : 34,
           isDone ? PALETTE.inkFaint : PALETTE.ink, 'center');
         if (isDone) text(ctx, '✓', node.x + r * 0.72, node.y - r * 0.72, 17, PALETTE.good, 'center', 'bold');
-        // Label pill under the node.
-        const label = NODE_LABELS[node.type] + (node.type === 'boss' ? ' — Ashen King' : node.type === 'treasure' ? ' — relic' : node.type === 'elite' ? ' — relic' : '');
+        const gate = run.act === 1 && node.col === map.columns.length - 1;
+        const label = NODE_LABELS[node.type]
+          + (node.type === 'boss' ? ' — Ashen King' : gate ? ' — the way down'
+            : node.type === 'treasure' ? ' — relic' : node.type === 'elite' ? ' — relic' : '');
         ctx.font = 'bold 13.5px Georgia, serif';
         const lw = ctx.measureText(label).width + 22;
         pill(ctx, node.x - lw / 2, node.y + r + 8, label,
@@ -1142,7 +976,6 @@ export function createRenderer(canvas) {
         if (isAvail) zones.push({ x: node.x - r, y: node.y - r, w: r * 2, h: r * 2, action: 'map-node', data: node.id });
       }
     }
-    // Run summary + legend, so the build's depth shows on the map too.
     const relicNames = run.relics.map((id) => relicDef(id).name).join(', ') || 'none yet';
     const summary = `Deck ${run.deck.length} cards  •  Relics: ${relicNames}  •  HP ${run.hp}/${run.maxHp}`;
     ctx.font = 'bold 15px Georgia, serif';
@@ -1156,29 +989,21 @@ export function createRenderer(canvas) {
 
   function drawTitle(game, t) {
     const run = game.run;
-    // Keeper left, the King looming right — the whole story in one frame.
-    drawKeeper(196, 648, 1.55, t);
-    const king = {
-      defId: 'ashen_king', x: 1086, y: 392, boss: true, elite: false,
-      burn: 0, telegraph: null, color: '#e8b13c', glyph: '👑',
-    };
-    ctx.save();
-    ctx.globalAlpha = 0.92;
-    drawCreature(king, t);
-    ctx.restore();
     displayText(ctx, 'EMBERFALL', 640, 150, 88, PALETTE.emberBright);
     displayText(ctx, 'E X P E D I T I O N', 640, 216, 34, PALETTE.ink);
     text(ctx, 'A lone ember-keeper crosses the cursed ash-waste to dethrone the Ashen King.',
       640, 262, 18, PALETTE.ink, 'center', 'bold');
     displayText(ctx, 'Stack Burn  →  DETONATE  →  stagger their biggest attack', 640, 300, 21, PALETTE.emberBright);
-    // Feature strip: the game's depth, readable at a glance.
-    const features = ['🂡 29 CARDS', '⚔ 3 FOES + ELITE + BOSS', '🏆 6 RELICS', '🗺 BRANCHING MAP', '🔥 3 CARD FAMILIES'];
+    const features = [
+      `🂡 ${CARD_LIST.length} CARDS`, `⚔ ${ENEMY_LIST.length} FOE KINDS`,
+      `🏆 ${RELIC_LIST.length} RELICS`, '🗺 2 FLOORS', '🔥 3 ARCHETYPES',
+    ];
     ctx.font = 'bold 15px Georgia, serif';
     const widths = features.map((f) => ctx.measureText(f).width + 28);
-    let fx = 640 - (widths.reduce((a, b) => a + b, 0) + (features.length - 1) * 12) / 2;
+    let fxPos = 640 - (widths.reduce((a, b) => a + b, 0) + (features.length - 1) * 12) / 2;
     features.forEach((f, i) => {
-      pill(ctx, fx, 338, f, { size: 15, color: PALETTE.ink, edge: PALETTE.ember });
-      fx += widths[i] + 12;
+      pill(ctx, fxPos, 338, f, { size: 15, color: PALETTE.ink, edge: PALETTE.ember });
+      fxPos += widths[i] + 12;
     });
     button(500, 408, 280, 58, '▶  Begin Expedition', 'begin', null, { size: 22, accent: PALETTE.ember });
     text(ctx, 'Mouse + keyboard  •  Click a card, then an enemy  •  1–9 play cards, E ends turn',
@@ -1188,11 +1013,63 @@ export function createRenderer(canvas) {
     button(1120, 11, 140, 38, isMuted() ? '🔇 Muted' : '🔊 Sound', 'mute', null, { size: 14 });
   }
 
+  function drawBoon(game) {
+    const run = game.run;
+    drawTopBar(game);
+    displayText(ctx, '✦ THE EMBER OFFERS A BOON ✦', 640, 104, 34, PALETTE.gold);
+    text(ctx, 'Choose one gift before the road begins. Every run starts differently.',
+      640, 142, 16, PALETTE.inkDim, 'center');
+    const options = run.boon ? run.boon.options : [];
+    const panelW = 300;
+    const gap = 36;
+    const totalW = options.length * panelW + (options.length - 1) * gap;
+    const startX = 640 - totalW / 2;
+    options.forEach((opt, i) => {
+      const x = startX + i * (panelW + gap);
+      const hovered = game.hoverZone && game.hoverZone.action === 'boon-pick' && game.hoverZone.data === i;
+      ctx.save();
+      if (hovered) {
+        ctx.shadowColor = 'rgba(232,200,90,0.7)';
+        ctx.shadowBlur = 24;
+      }
+      const grad = ctx.createLinearGradient(x, 190, x, 560);
+      grad.addColorStop(0, 'rgba(52,34,20,0.95)');
+      grad.addColorStop(1, 'rgba(24,15,10,0.95)');
+      ctx.fillStyle = grad;
+      rr(ctx, x, 190, panelW, 370, 16);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = hovered ? PALETTE.gold : PALETTE.panelEdge;
+      ctx.lineWidth = hovered ? 3 : 2;
+      rr(ctx, x, 190, panelW, 370, 16);
+      ctx.stroke();
+      if (opt.kind === 'relic') {
+        const relic = relicDef(opt.id);
+        text(ctx, 'RELIC', x + panelW / 2, 226, 14, PALETTE.gold, 'center', 'bold');
+        text(ctx, relic.glyph, x + panelW / 2, 300, 84, PALETTE.ink, 'center');
+        displayText(ctx, relic.name, x + panelW / 2, 384, 25, PALETTE.ink);
+        wrapText(ctx, relic.text, x + 34, 432, panelW - 68, 16, PALETTE.inkDim, 23);
+      } else if (opt.kind === 'card') {
+        text(ctx, 'CARD — UPGRADED', x + panelW / 2, 226, 14, PALETTE.emberBright, 'center', 'bold');
+        drawCard(x + (panelW - 186) / 2, 252, opt.card, { w: 186, h: 241, hovered });
+      } else {
+        text(ctx, 'VITALITY', x + panelW / 2, 226, 14, PALETTE.good, 'center', 'bold');
+        text(ctx, '❤', x + panelW / 2, 300, 84, PALETTE.hp, 'center');
+        displayText(ctx, '+12 Max HP', x + panelW / 2, 384, 25, PALETTE.ink);
+        wrapText(ctx, 'Your heart burns larger. Heal 12 HP as well.',
+          x + 34, 432, panelW - 68, 16, PALETTE.inkDim, 23);
+      }
+      text(ctx, `[${i + 1}]`, x + panelW / 2, 586, 14, PALETTE.inkFaint, 'center');
+      zones.push({ x, y: 190, w: panelW, h: 370, action: 'boon-pick', data: i });
+    });
+  }
+
   function drawReward(game) {
     const run = game.run;
     drawTopBar(game);
-    displayText(ctx, game.reward.treasure ? '💎 TREASURE — choose a card' : game.reward.elite ? '💀 ELITE FELLED — choose a card' : '🏆 BATTLE WON — choose a card',
-      640, 104, 32, PALETTE.good);
+    displayText(ctx, game.reward.treasure ? '💎 TREASURE — choose a card'
+      : game.reward.elite ? '💀 ELITE FELLED — choose a card' : '🏆 BATTLE WON — choose a card',
+    640, 104, 32, PALETTE.good);
     text(ctx, `Add one card to your deck of ${run.deck.length}, or skip. Elites and treasure also grant a relic.`,
       640, 140, 16, PALETTE.inkDim, 'center');
     const cards = game.reward.cards;
@@ -1216,8 +1093,7 @@ export function createRenderer(canvas) {
       pill(ctx, 640 - rw / 2, 468, label, { size: 17, color: PALETTE.gold, edge: PALETTE.gold });
     }
     button(556, 532, 168, 50, 'Skip  [S]', 'reward-skip', null, { size: 18 });
-    // Your deck so far, as mini card backs — the build you are adding to.
-    text(ctx, `YOUR DECK (${run.deck.length}) — 29 cards across Ember, Gale and Stone; build around Burn, then detonate it.`,
+    text(ctx, `YOUR DECK (${run.deck.length}) — ${CARD_LIST.length} cards across Ember, Gale and Stone; build around a payoff, then feed it.`,
       640, 612, 14.5, PALETTE.inkDim, 'center', 'bold');
     const miniW = 46;
     const miniGap = 7;
@@ -1233,7 +1109,7 @@ export function createRenderer(canvas) {
       ctx.lineWidth = 1.6;
       rr(ctx, mx, 630, miniW, 62, 6);
       ctx.stroke();
-      text(ctx, CARD_GLYPH[stats.id] || FAMILY_GLYPH[stats.family], mx + miniW / 2, 652, 21, PALETTE.ink, 'center');
+      text(ctx, FAMILY_GLYPH[stats.family], mx + miniW / 2, 652, 21, PALETTE.ink, 'center');
       text(ctx, String(stats.cost), mx + miniW / 2, 680, 12, PALETTE.energy, 'center', 'bold');
     });
   }
@@ -1269,7 +1145,7 @@ export function createRenderer(canvas) {
       const col = i % perRow;
       const x = startX + col * (w + gap);
       const y = 176 + row * (h + gap);
-      if (y + h > 628) return; // very large decks: the first rows stay clickable
+      if (y + h > 628) return;
       const hovered = game.hoverZone && game.hoverZone.action === action && game.hoverZone.data === i;
       const rect = drawCard(x, y, inst, { w, h, hovered });
       zones.push({ x: rect.x, y: rect.y, w: rect.w, h: rect.h, action, data: i });
@@ -1280,7 +1156,7 @@ export function createRenderer(canvas) {
     const ev = game.event;
     drawTopBar(game);
     displayText(ctx, ev.title, 640, 122, 34, PALETTE.emberBright);
-    ctx.fillStyle = 'rgba(14,9,6,0.62)';
+    ctx.fillStyle = 'rgba(14,9,6,0.72)';
     rr(ctx, 310, 162, 660, 150, 14);
     ctx.fill();
     ctx.strokeStyle = PALETTE.panelEdge;
@@ -1299,10 +1175,9 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawEnd(game, victory, t) {
+  function drawEnd(game, victory) {
     const run = game.run;
     const s = run.stats;
-    if (victory) drawKeeper(300, 620, 1.35, t);
     displayText(ctx, victory ? '👑 THE ASHEN KING FALLS' : '💀 THE EMBER DIES',
       victory ? 720 : 640, 140, 46, victory ? PALETTE.gold : PALETTE.danger);
     text(ctx, victory
@@ -1314,12 +1189,12 @@ export function createRenderer(canvas) {
       ['Foes slain', `${s.kills}`],
       ['Cards played', `${s.cardsPlayed}`],
       ['Damage taken', `${s.damageTaken}`],
-      ['Relics gathered', `${run.relics.length} / 6`],
+      ['Relics gathered', `${run.relics.length} / ${RELIC_LIST.length}`],
       ['Deck size', `${run.deck.length} cards`],
       ['Seed', `${run.seed}`],
     ];
     const px = victory ? 500 : 440;
-    ctx.fillStyle = 'rgba(20,13,9,0.85)';
+    ctx.fillStyle = 'rgba(20,13,9,0.88)';
     rr(ctx, px, 238, 440, rows.length * 36 + 28, 14);
     ctx.fill();
     ctx.strokeStyle = victory ? PALETTE.gold : PALETTE.panelEdge;
@@ -1334,23 +1209,123 @@ export function createRenderer(canvas) {
       { size: 20, accent: victory ? PALETTE.gold : PALETTE.ember });
   }
 
+  // ---- scene composition -----------------------------------------------------
+
+  function drawScene(game, t) {
+    const run = game.run;
+    drawPixelBackground(t, run.act || 1);
+    if (game.screen === SCREEN_TITLE) {
+      drawKeeperPixel(t, { x: 196, feetY: 648, h: 92 });
+      drawSprite('ashen_king', 1030 / 4, 392 / 4, 74, t, {});
+    } else if (game.screen === SCREEN_COMBAT && game.combat) {
+      for (const e of game.combat.enemies) {
+        if (e.alive) drawEnemyPixel(e, t);
+      }
+      drawKeeperPixel(t, {});
+    } else if (game.screen === SCREEN_VICTORY) {
+      drawKeeperPixel(t, { x: 300, feetY: 620, h: 80 });
+    } else if (game.screen === SCREEN_REST) {
+      drawKeeperPixel(t, { x: 240, feetY: 560, h: 66 });
+    } else if (game.screen === SCREEN_BOON || game.screen === SCREEN_REWARD
+      || game.screen === SCREEN_EVENT) {
+      drawKeeperPixel(t, { x: 150, feetY: 660, h: 54 });
+    }
+    fx.draw(pctx);
+  }
+
   function draw(game, t) {
     zones.length = 0;
-    ctx.clearRect(0, 0, W, H);
-    drawBackground(t);
+    // Pixel scene first.
+    pctx.clearRect(0, 0, PIXEL_W, PIXEL_H);
+    drawScene(game, t);
+    ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
+    ctx.fillStyle = '#0d0906';
+    ctx.fillRect(0, 0, W, H);
+    const combat = game.combat;
+    const shake = combat && combat.shake > 0 ? combat.shake : 0;
+    const sx = shake ? Math.sin(t * 47) * shake : 0;
+    const sy = shake ? Math.cos(t * 39) * shake : 0;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(pixelCanvas, sx, sy, W, H);
+    // Crisp UI on top.
     switch (game.screen) {
       case SCREEN_TITLE: drawTitle(game, t); break;
+      case SCREEN_BOON: drawBoon(game); break;
       case SCREEN_MAP: drawMap(game, t); break;
       case SCREEN_COMBAT: drawCombat(game, t); break;
       case SCREEN_REWARD: drawReward(game); break;
       case SCREEN_REST: drawRest(game); break;
       case SCREEN_EVENT: drawEvent(game); break;
-      case SCREEN_VICTORY: drawEnd(game, true, t); break;
-      case SCREEN_DEFEAT: drawEnd(game, false, t); break;
+      case SCREEN_VICTORY: drawEnd(game, true); break;
+      case SCREEN_DEFEAT: drawEnd(game, false); break;
       default: drawTitle(game, t); break;
     }
     return zones;
   }
 
-  return { draw, zones };
+  /** Advance effects and animation state. Skipped during hit-stop. */
+  function update(dt, game) {
+    fx.ambient(dt, { rate: game.screen === SCREEN_TITLE ? 11 : 6 });
+    if (game.screen === SCREEN_COMBAT && game.combat) {
+      const combat = game.combat;
+      for (const e of combat.enemies) {
+        if (e.alive && e.burn > 0) fx.burnAura(e.x, e.y, e.burn, dt);
+        if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 5);
+        if (e.kx) e.kx *= Math.max(0, 1 - dt * 9);
+        if (e.lunge > 0) e.lunge = Math.max(0, e.lunge - dt * 3.2);
+      }
+      if (combat.shake > 0) combat.shake = Math.max(0, combat.shake - dt * 26);
+      for (const f of combat.floats) f.life -= dt * 1.15;
+      combat.floats = combat.floats.filter((f) => f.life > 0);
+    }
+    for (let i = cardFlights.length - 1; i >= 0; i -= 1) {
+      cardFlights[i].t += dt;
+      if (cardFlights[i].t >= cardFlights[i].dur) cardFlights.splice(i, 1);
+    }
+    fx.update(dt);
+  }
+
+  /** Turn engine effect requests into particle spawns. */
+  function drainFx(combat) {
+    if (!combat) return;
+    const queue = combat.fxQueue.splice(0);
+    for (const item of queue) {
+      switch (item.kind) {
+        case 'explosion':
+          fx.explosion(item.x, item.y, { power: item.power || 1, ramp: item.ramp || 'ember' });
+          break;
+        case 'burst':
+          fx.burst(item.x, item.y, { ramp: item.ramp, count: item.count, speed: item.speed });
+          break;
+        case 'slash':
+          fx.slash(item.x, item.y, { ramp: item.ramp, radius: item.radius });
+          break;
+        case 'projectile':
+          fx.projectile(item.fromX, item.fromY, item.x, item.y, { ramp: item.ramp });
+          break;
+        case 'shield':
+          fx.shield(item.x, item.y, { ramp: item.ramp });
+          break;
+        case 'heal':
+          fx.motes(item.x, item.y, { ramp: 'heal', count: 26 });
+          break;
+        case 'motes':
+          fx.motes(item.x, item.y, { ramp: item.ramp, count: item.count });
+          break;
+        case 'ring':
+          fx.ring(item.x, item.y, { ramp: item.ramp, flat: item.flat });
+          break;
+        case 'death':
+          fx.dissolve(item.x, item.y, { colors: spriteColors(item.defId) });
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  return {
+    draw, update, drainFx, cardPlayed, zones, fx,
+    get handRects() { return lastHandRects; },
+  };
 }

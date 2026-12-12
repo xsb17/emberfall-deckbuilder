@@ -1,14 +1,17 @@
-// Enemy definitions for Emberfall Expedition. Every enemy is an original creature
-// of the ash-waste. A move is one entry of `moves`: the engine cycles through
-// them, and the current move is shown as an intent before the enemy acts.
+// Enemy definitions for Emberfall Expedition. Every enemy is an original
+// creature of the ash-waste. A move is one entry of `moves`: the engine
+// cycles through them, and the current move is shown as an intent before
+// the enemy acts.
 //
-// Three normal behaviour templates, varied per encounter by tier, floor and a
-// shuffled move order — plus one elite template and the boss. Encounters differ
-// in numbers and intent sequences, not in bespoke enemies.
+// Eight kinds: four normal foes (the imp and wraith join on floor 2), three
+// elites with distinct mechanics — the Grave Knight's telegraphed blow, the
+// Slag Golem's shield-and-thorns turtle, the Pyre Witch who summons imps —
+// and the Ashen King, who enrages at half health.
 //
 // Move fields: kind 'attack' (dmg, hits), 'block' (block), 'buff' (strength),
 // 'debuff' (vuln: vulnerable applied to the player), 'heal' (amount),
-// 'thorns' (amount), 'big' (a telegraphed attack, announced a turn early).
+// 'thorns' (amount), 'summon' (id: call a minion), 'big' (a telegraphed
+// attack, announced a turn early).
 export const ENEMIES = {
   // The attacker: steady hits, then it works itself up.
   ash_hound: {
@@ -43,22 +46,71 @@ export const ENEMIES = {
     ],
     text: 'A slab of rusted iron that learned to hate.',
   },
-  // The elite template: a knight whose big blow is telegraphed a turn early —
-  // the foe a detonation is meant to stagger.
+  // Floor 2: a quick little arsonist, also the Pyre Witch's minion.
+  cinder_imp: {
+    id: 'cinder_imp', name: 'Cinder Imp', glyph: '👺', color: '#c24e14',
+    hp: [13, 17],
+    moves: [
+      { kind: 'attack', dmg: 4, hits: 2 },
+      { kind: 'attack', dmg: 6 },
+      { kind: 'buff', strength: 1 },
+    ],
+    text: 'It giggles while everything burns, including itself.',
+  },
+  // Floor 2: drains warmth to mend itself and leaves you exposed.
+  ash_wraith: {
+    id: 'ash_wraith', name: 'Ash Wraith', glyph: '👻', color: '#7a6a9a',
+    hp: [26, 32],
+    moves: [
+      { kind: 'attack', dmg: 7 },
+      { kind: 'debuff', vuln: 2 },
+      { kind: 'heal', amount: 7 },
+      { kind: 'attack', dmg: 9 },
+    ],
+    text: 'What is left of a keeper who turned back too late.',
+  },
+  // Elite: a knight whose big blow is telegraphed a turn early — the foe a
+  // detonation is meant to stagger.
   grave_knight: {
-    id: 'grave_knight', name: 'Grave Knight', glyph: '⚔️', color: '#b8b0a0',
-    hp: [44, 52],
+    id: 'grave_knight', name: 'Grave Knight', glyph: '⚔️', color: '#b8b0a0', elite: true,
+    hp: [46, 54],
     moves: [
       { kind: 'attack', dmg: 10 },
       { kind: 'block', block: 12 },
-      { kind: 'big', dmg: 14 },
+      { kind: 'big', dmg: 15 },
       { kind: 'attack', dmg: 9 },
     ],
     text: 'A fallen knight who still guards the road to the King.',
   },
+  // Elite: shielded and thorny — plain attacks bounce off; burn and
+  // detonation do not care about its plates.
+  slag_golem: {
+    id: 'slag_golem', name: 'Slag Golem', glyph: '🗿', color: '#57463a', elite: true,
+    hp: [52, 60],
+    moves: [
+      { kind: 'block', block: 14 },
+      { kind: 'thorns', amount: 3 },
+      { kind: 'attack', dmg: 12 },
+      { kind: 'big', dmg: 17 },
+    ],
+    text: 'A slag heap that cooled around a grudge.',
+  },
+  // Elite: summons cinder imps and whips them into a frenzy.
+  pyre_witch: {
+    id: 'pyre_witch', name: 'Pyre Witch', glyph: '🧙', color: '#8a3040', elite: true,
+    hp: [42, 50],
+    moves: [
+      { kind: 'summon', id: 'cinder_imp' },
+      { kind: 'attack', dmg: 8 },
+      { kind: 'buff', strength: 2 },
+      { kind: 'summon', id: 'cinder_imp' },
+      { kind: 'debuff', vuln: 1 },
+    ],
+    text: 'She tends the pyres and feeds them little helpers.',
+  },
   ashen_king: {
     id: 'ashen_king', name: 'The Ashen King', glyph: '👑', color: '#e8b13c',
-    hp: [88, 92], boss: true,
+    hp: [96, 104], boss: true,
     moves: [
       { kind: 'attack', dmg: 8 },
       { kind: 'attack', dmg: 12 },
@@ -77,44 +129,54 @@ export const ENEMIES = {
 };
 
 export const ENEMY_LIST = Object.values(ENEMIES);
+export const ELITE_IDS = ['grave_knight', 'slag_golem', 'pyre_witch'];
 
-/** Enemy pools by fight tier: the three templates everywhere, the knight for elites. */
+/** Enemy pools by fight tier and act: floor 2 adds the imp and the wraith. */
 export const POOLS = {
   easy: ['ash_hound', 'ember_bat', 'rust_brute'],
   normal: ['ash_hound', 'ember_bat', 'rust_brute'],
-  hard: ['ash_hound', 'ember_bat', 'rust_brute'],
-  elite: ['grave_knight'],
+  hard: ['ash_hound', 'ember_bat', 'rust_brute', 'cinder_imp', 'ash_wraith'],
+  elite: ELITE_IDS,
   boss: ['ashen_king'],
 };
 
 /** HP multiplier and flat damage bonus per tier. */
 const TIER_SCALE = {
   easy: { hp: 1.0, dmg: 0 },
-  normal: { hp: 1.15, dmg: 1 },
-  hard: { hp: 1.3, dmg: 2 },
-  elite: { hp: 1.45, dmg: 2 },
+  normal: { hp: 1.12, dmg: 1 },
+  hard: { hp: 1.22, dmg: 2 },
+  elite: { hp: 1.0, dmg: 1 },
   boss: { hp: 1.0, dmg: 0 },
 };
 
-/** Build a live enemy instance from a def id, rolling HP with the run RNG. */
-export function makeEnemy(id, rng, elite = false, tier = 'normal', floor = 1) {
+/**
+ * Build a live enemy instance from a def id, rolling HP with the run RNG.
+ * `depth` is rooms cleared so far; later rooms hit a little harder.
+ */
+export function makeEnemy(id, rng, opts = {}) {
   const def = ENEMIES[id];
+  const tier = opts.tier || 'normal';
   const scale = TIER_SCALE[tier] || TIER_SCALE.normal;
-  // Later floors hit a little harder; elites keep their own multiplier.
-  const hpMult = elite ? 1.45 : scale.hp * (1 + 0.05 * Math.max(0, floor - 1));
-  let hp = Math.round(rng.int(def.hp[0], def.hp[1]) * hpMult);
-  const dmgBonus = elite ? 2 : scale.dmg + Math.floor(Math.max(0, floor - 1) / 2);
+  const depth = opts.depth || 0;
+  const hpMult = scale.hp * (1 + 0.035 * depth);
+  const hp = Math.round(rng.int(def.hp[0], def.hp[1]) * hpMult);
+  const dmgBonus = scale.dmg + Math.floor(depth / 4);
   return {
     defId: id, name: def.name, glyph: def.glyph, color: def.color, boss: !!def.boss,
     hp, maxHp: hp, block: 0, burn: 0, vuln: 0, strength: 0, thorns: 0,
     dmgBonus,
     // Each encounter shuffles the template's move order, so the same creature
-    // telegraphs a different sequence next time. The King keeps his pattern.
-    moves: def.boss ? def.moves.slice() : rng.shuffle(def.moves.slice()),
-    moveIndex: rng.int(0, def.moves.length - 1),
-    elite, enraged: false, alive: true,
+    // telegraphs a different sequence next time. The King keeps his pattern,
+    // and the witch always opens by summoning.
+    moves: def.boss ? def.moves.slice()
+      : id === 'pyre_witch' ? def.moves.slice()
+        : rng.shuffle(def.moves.slice()),
+    moveIndex: (def.boss || id === 'pyre_witch') ? 0 : rng.int(0, def.moves.length - 1),
+    elite: !!def.elite, enraged: false, alive: true,
     // `big` moves are announced a turn early: this holds the telegraphed move.
     telegraph: null,
+    // Render-only animation state, decayed by the main loop.
+    flash: 0, kx: 0, lunge: 0, x: 880, y: 238,
   };
 }
 
@@ -133,22 +195,27 @@ export function enemyIntent(enemy) {
 }
 
 /**
- * Roll an encounter from the pool for the tier and floor. Early rooms hold
- * 1-2 foes; from the third room on, a normal battle can field all three
- * archetypes at once — a pack, each at reduced HP so the fight stays fair.
+ * Roll an encounter from the pool for the tier. Early rooms hold 1-2 foes;
+ * deeper in, a normal battle can field three at once — a pack, each at
+ * reduced HP so the fight stays fair. Elites come alone (the witch brings
+ * her own company); the boss is the King.
  */
-export function rollEncounter(rng, tier, floor) {
+export function rollEncounter(rng, tier, depth = 0) {
+  if (tier === 'boss') return [makeEnemy('ashen_king', rng, { tier, depth })];
+  if (tier === 'elite') {
+    return [makeEnemy(rng.pick(ELITE_IDS), rng, { tier, depth })];
+  }
   const pool = POOLS[tier] || POOLS.normal;
-  if (tier === 'boss') return [makeEnemy('ashen_king', rng, false, 'boss', floor)];
-  if (tier === 'elite') return [makeEnemy('grave_knight', rng, true, tier, floor)];
   let count = 1;
   const roll = rng.next();
-  if (floor >= 3 && roll < 0.4) count = 3;
-  else if (floor >= 3 ? roll < 0.75 : roll < 0.3) count = 2;
-  const ids = rng.shuffle(pool.slice()).slice(0, count);
+  if (depth >= 3 && roll < 0.42) count = 3;
+  else if (depth >= 1 ? roll < 0.72 : roll < 0.3) count = 2;
+  const ids = [];
+  const shuffled = rng.shuffle(pool.slice());
+  for (let i = 0; i < count; i += 1) ids.push(shuffled[i % shuffled.length]);
   const pack = count === 3;
   return ids.map((id) => {
-    const enemy = makeEnemy(id, rng, false, tier, floor);
+    const enemy = makeEnemy(id, rng, { tier, depth });
     if (pack) {
       enemy.maxHp = Math.max(10, Math.round(enemy.maxHp * 0.62));
       enemy.hp = enemy.maxHp;

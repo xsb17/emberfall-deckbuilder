@@ -4,60 +4,88 @@
 
 # Emberfall Expedition
 
-![Emberfall Expedition — a three-foe pack battle, Burn stacked and Burnout ready to detonate](screenshots/1-cover.jpg)
+A roguelike deckbuilder in the browser: vanilla JavaScript and one canvas, no
+build step, no image assets. Every sprite is drawn in code as pixel art and
+every effect — explosions, slashes, burn auras, death dissolves — comes from a
+small original pixel-particle engine written for this game.
 
-A complete, original roguelike deckbuilder for the [make.fun bounty](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261211-1600): *Make the best roguelike deckbuilder game*.
+![Mid-battle: Burnout+ selected, about to detonate 10 Burn on the Rust Brute](screenshots/1-cover.jpg)
 
-You are the last ember-keeper, crossing a cursed ash-waste to dethrone the Ashen King. Build a deck from three card families — **Ember** (burn your foes and detonate the burn for a big payoff), **Gale** (energy and Vulnerable), and **Stone** (block, thorns and retaliation) — fight three enemy archetypes plus an elite knight and a boss that enrages at half health, and pick your road through a branching map of battles, elites, rest sites, treasure rooms and events. The whole waste is drawn in layered canvas art — an ember sun over ruined towers, big creature silhouettes with readable intents, flame tongues on burning foes, and a targeting arc that previews every detonation. Every enemy shows its intent before it acts; detonating a foe that is charging a big attack staggers it out of the blow. Every run ends at the boss or at 0 HP.
+## The game
 
-![Elite felled — a relic gained and three cards to choose from](screenshots/2-reward.jpg)
+You are the last ember-keeper crossing the ash wastes to dethrone the Ashen
+King. A run crosses **two floors** (12 rooms): the Ashen Approach, gated by an
+elite, then the King's Pyre, ending at the King himself. Before the road
+begins, the ember offers a **boon** — pick one of three gifts, so no two runs
+start alike.
 
-- 29 unique cards across three families with real synergies (burn payoffs, block-as-damage, lasting powers, all-enemy Burn, strength and draw engines)
-- 3 enemy archetypes with varied numbers and intent sequences per encounter, an elite Grave Knight, and the Ashen King, each with a readable move pattern and telegraphed big attacks
-- 6 relics, several of which change the rules (detonating refunds energy; gaining block kindles burn; extra opening draw and block), card rewards after every battle, card upgrades at campfires
-- Seeded runs (`?seed=N`), a `?selftest=1` mode that auto-plays 40 runs, and `?shot=` scenes for screenshots
-- Vanilla JavaScript on canvas, no libraries, no network requests, synth sound effects with a mute toggle
+Three archetypes, and the combos between them, carry a run:
 
-## What's in the game
+- **Ember — detonate.** Stack Burn on a foe, then cash it in: Burnout deals
+  double the Burn as damage and *staggers* a charging attack; Backdraft
+  detonates the whole pack at once; Pyre makes every detonation splash.
+- **Gale — flurry.** Multi-hit attacks, draw and energy refunds chain into
+  long turns: Flurry, Razor Wind, Finisher (kills refund energy), Momentum
+  (each attack makes the next one stronger).
+- **Stone — thorns.** Block that bites back: Spiked Guard, Bramble Wall,
+  Iron Bloom, Retaliate (damage equal to your Thorns), Avalanche (spend all
+  your Block as damage to everyone).
 
-**29 cards** (cost in brackets), in three families:
+Cross-archetype glue is everywhere: Cinder Gale applies Burn per hit for a
+detonate deck, Kindling feeds Burn to a Gale engine, Ember Plate turns Burn
+into Block.
 
-- **Ember** (10) — burn, then detonate: Ember Strike (1), Cinder Slash (1), Ignite (1), Flare Up (0), Wildfire (2), Burnout (1), Ashen Ward (1), Emberheart (2), Ashfall (1), Ember Plate (1)
-- **Gale** (11) — draw, energy, Vulnerable: Quick Cut (0), Gust (1), Tailwind (1), Twin Gale (1), Expose (1), Slipstream (0), Galeforce (2), Storm Surge (3), Kindling (1), Crosswind (1), Second Wind (1)
-- **Stone** (8) — block and retaliation: Guard (1), Stonewall (2), Fortify (1), Spiked Guard (1), Shatter (2), Heavy Slam (2), Stoneskin (2), Bulwark (2)
+![An elite felled: three archetype-defining cards on offer](screenshots/2-reward.jpg)
 
-Every card can be upgraded at a campfire; rewards after each battle offer three.
+## Content
 
-**6 relics**, earned from elites and treasure rooms:
+- **40 cards** — Ember 12 (Ember Strike, Cinder Slash, Ignite, Flare Up,
+  Wildfire, Burnout, Backdraft, Ashen Ward, Emberheart, Pyre, Ashfall, Ember
+  Plate), Gale 16 (Quick Cut, Gust, Tailwind, Twin Gale, Flurry, Cinder Gale,
+  Expose, Slipstream, Galeforce, Razor Wind, Finisher, Storm Surge, Momentum,
+  Kindling, Crosswind, Second Wind), Stone 12 (Guard, Stonewall, Fortify,
+  Spiked Guard, Bramble Wall, Shatter, Avalanche, Retaliate, Heavy Slam,
+  Stoneskin, Iron Bloom, Bulwark). Every card upgrades at rest sites; the
+  starter deck already contains Burnout, so the core payoff shows up in
+  battle 1.
+- **9 relics** — Ember Charm, Ember Lens, Cinder Refund, Phoenix Heart, Ember
+  Aegis, Stone Heart, Thorn Crown, Gale Boots, Storm Quiver. Elites and
+  treasure grant them.
+- **9 foe kinds** — Ash Hound, Ember Bat, Rust Brute, Cinder Imp (buffs its
+  pack), Ash Wraith (heals and weakens you); elites Grave Knight, Slag Golem
+  (shielded and thorny), Pyre Witch (summons imps and rallies allies); and
+  the Ashen King, who enrages below half health. Every enemy telegraphs its
+  intent, including charging heavy attacks you can stagger with a detonation.
+- **6 events**, rest sites (heal or upgrade), treasure, and a branching map
+  per floor. A run takes about 6–9 minutes.
+- Pixel-art scenes with a particle effects engine: detonate explosions with
+  hit-stop and screen shake, hit-flash and knockback, card-fly animations,
+  burn auras on burning foes, ambient embers. The canvas backing store
+  matches your display's real pixels (letterboxed to 16:9), so it stays
+  sharp on high-DPI screens. Procedural sound effects, mutable with M.
 
-- **Ember Charm** — at the start of combat, apply 3 Burn to all enemies
-- **Ember Lens** — your Burn deals +1 damage each tick
-- **Cinder Refund** — detonating Burn refunds 1 Energy
-- **Ember Aegis** — gaining Block also applies 1 Burn to all enemies
-- **Gale Boots** — draw 1 extra card on the first turn of each combat
-- **Stone Heart** — start each combat with 8 Block
+## Controls
 
-**5 enemy kinds**: 3 foes (Ash Hound, Ember Bat, Rust Brute — late battles can field all three at once as a pack), 1 elite (the Grave Knight, whose telegraphed big blow a detonation can stagger), and the boss, the Ashen King, who enrages at half health. The road is 6 rooms — battle, a choice of elite or rest, battle or treasure, rest or event, a last elite, then the King.
+- Click a card, then click an enemy — or click the selected card again to
+  play it on the first enemy.
+- Number keys 1–9 play cards; **E** ends the turn; **M** mutes.
+- On reward/boon screens, 1–3 picks, **S** skips a card reward.
+- `?seed=N` replays a specific run. `?selftest=1` auto-plays 40 full runs
+  and reports PASS/FAIL (the autopilot wins roughly a third of them).
 
 ## Run it
 
-Serve `game/` with any static server and open `index.html`:
+Serve the `game/` folder with any static file server and open `index.html`:
 
 ```sh
-node serve.ts
-# then open http://localhost:8080
+cd game && python3 -m http.server 8080
+# then visit http://localhost:8080/
 ```
 
-Mouse and keyboard: click a card, then click an enemy to play it; number keys play cards, `E` ends your turn, `M` mutes.
+## Layout
 
-## Hand in
-
-`main.ts` (Node 22, standard library only) copies `game/` and `screenshots/` to the output directory and writes `dossier.json` with `buildDossier` from `vendor/makefun-game.ts`:
-
-```sh
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-```
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+- `game/index.html` — the page; `game/src/` — the engine (combat rules,
+  cards, enemies, map, relics, pixel renderer, particle effects, sprites,
+  input, audio, screenshot scenes + self-test).
+- `main.ts` — the make.fun dossier entry point; `shots.json` — screenshot
+  queries; `screenshots/` — the four frames.
