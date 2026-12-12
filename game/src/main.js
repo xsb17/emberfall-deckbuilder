@@ -5,7 +5,7 @@
 // runs and writes PASS/FAIL into the document title.
 import { PLAYER_MAX_HP, REST_HEAL_FRACTION } from './config.js';
 import { createRandom } from './random.js';
-import { starterDeck, rollRewardCards, makeCard } from './cards.js';
+import { starterDeck, rollRewardCards, makeCard, cardStats } from './cards.js';
 import { startCombat, playCard, endTurn, combatOver } from './combat.js';
 import { generateMap, availableNodes, findNode, mapProgress } from './map.js';
 import { rollRelic } from './relics.js';
